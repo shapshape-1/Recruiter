@@ -22,7 +22,14 @@ public static class ProspectList
         return shown;
     }
 
-    /// <summary>Moves players who are waiting for an answer to the top and keeps the order otherwise.</summary>
-    public static List<Prospect> WaitingFirst(IEnumerable<Prospect> sorted, ContactHistory history) =>
-        sorted.OrderByDescending(p => history.IsWaiting(p.Key)).ToList();
+    /// <summary>
+    /// Puts players who are waiting for an answer at the top and AFK players at the bottom, and keeps the order
+    /// otherwise. Someone who replied stays at the top even when AFK.
+    /// </summary>
+    public static List<Prospect> Prioritize(IEnumerable<Prospect> sorted, ContactHistory history) =>
+        sorted.OrderBy(p => history.IsWaiting(p.Key) ? 0 : p.Activity == PlayerActivity.Afk ? 2 : 1).ToList();
+
+    /// <summary>The list after a refresh: new details win, and players not found again are kept or dropped.</summary>
+    public static List<Prospect> Merge(IEnumerable<Prospect> previous, IReadOnlyDictionary<string, Prospect> found, bool keepMissing) =>
+        previous.Where(p => keepMissing && !found.ContainsKey(p.Key)).Concat(found.Values).ToList();
 }

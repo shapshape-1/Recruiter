@@ -69,7 +69,7 @@ public class SelectionTests
 public class ProspectSortTests
 {
     private static Prospect Player(string name, string job) =>
-        new(name, "Odin", ProspectKind.NewAdventurer, job, "Gridania", "", false);
+        new(name, "Odin", ProspectKind.NewAdventurer, job, "Gridania", "", PlayerActivity.Online);
 
     [Fact]
     public void Sorts_by_the_column_then_by_name()
@@ -214,11 +214,39 @@ public class ReplyTests
         {
             var list = ProspectList.Build(results, p => p.Name.StartsWith('A'), history, at);
             var sorted = ProspectSort.Sort(list, ProspectColumn.Name, false, _ => "", _ => "");
-            return string.Join(",", ProspectList.WaitingFirst(sorted, history).Select(p => p.Name));
+            return string.Join(",", ProspectList.Prioritize(sorted, history).Select(p => p.Name));
         }
 
         Assert.Equal("Zed Z,Ann A,Gone G", Shown(Now));
         Assert.Equal("Zed Z,Ann A", Shown(Now.AddDays(2)));
+    }
+
+    [Fact]
+    public void Afk_players_go_last_unless_they_are_waiting()
+    {
+        var history = Contacted("B B@Odin");
+        history.RecordReply("B B@Odin", "yes", Now);
+        Prospect[] players =
+        [
+            Prospect.FromKey("A A@Odin") with { Activity = PlayerActivity.Afk },
+            Prospect.FromKey("B B@Odin") with { Activity = PlayerActivity.Afk },
+            Prospect.FromKey("C C@Odin") with { Activity = PlayerActivity.Online },
+        ];
+        Assert.Equal(["B B", "C C", "A A"], ProspectList.Prioritize(players, history).Select(p => p.Name));
+    }
+
+    [Fact]
+    public void Refresh_updates_players_and_drops_the_missing_only_when_told()
+    {
+        Prospect[] before = [Prospect.FromKey("A A@Odin"), Prospect.FromKey("B B@Odin")];
+        var found = new System.Collections.Generic.Dictionary<string, Prospect>
+        {
+            ["B B@Odin"] = before[1] with { Activity = PlayerActivity.Afk },
+        };
+        Assert.Equal(["B B"], ProspectList.Merge(before, found, false).Select(p => p.Name));
+        var kept = ProspectList.Merge(before, found, true);
+        Assert.Equal(["A A", "B B"], kept.Select(p => p.Name));
+        Assert.Equal(PlayerActivity.Afk, kept[1].Activity);
     }
 
     [Fact]
@@ -255,5 +283,51 @@ public class ReplyTests
         Assert.Equal("A B@Odin", history.Match(null, null, "*A B"));
         Assert.Null(history.Match(null, null, "C D"));
         Assert.Null(history.Match(null, null, "Some Stranger"));
+    }
+}
+
+public class SearchPlanTests
+{
+    [Fact]
+    public void Quiet_world_needs_two_searches()
+    {
+        var plan = new SearchPlan();
+        Assert.Equal(new SearchStep(ProspectKind.NewAdventurer, 1, 100), plan.Current);
+        plan.Complete(120);
+        Assert.Equal(new SearchStep(ProspectKind.Returner, 1, 100), plan.Current);
+        plan.Complete(0);
+        Assert.Null(plan.Current);
+        Assert.False(plan.Incomplete);
+    }
+
+    [Fact]
+    public void Full_searches_split_until_everyone_is_found()
+    {
+        // 9 New Adventurers at each level from 1 to 60, and 600 Returners who are all level 100 on 20 jobs.
+        var world = Enumerable.Range(0, 540).Select(i => (Id: i, Kind: ProspectKind.NewAdventurer, Level: 1 + (i / 9), Job: i % 20))
+            .Concat(Enumerable.Range(540, 600).Select(i => (Id: i, Kind: ProspectKind.Returner, Level: 100, Job: 19 + (i % 20)))).ToList();
+        var found = new System.Collections.Generic.HashSet<int>();
+        var plan = new SearchPlan();
+        while (plan.Current is { } step)
+        {
+            var hits = world.Where(p => p.Kind == step.Kind && p.Level >= step.MinLevel && p.Level <= step.MaxLevel
+                && (step.Jobs & (1ul << p.Job)) != 0).Take(SearchPlan.GameLimit).ToList();
+            found.UnionWith(hits.Select(h => h.Id));
+            plan.Complete(hits.Count);
+        }
+
+        Assert.Equal(world.Count, found.Count);
+        Assert.False(plan.Incomplete);
+    }
+
+    [Fact]
+    public void Always_ends_and_says_when_it_could_not_find_everyone()
+    {
+        var plan = new SearchPlan();
+        var searches = 0;
+        for (; plan.Current != null; searches++)
+            plan.Complete(SearchPlan.GameLimit);
+        Assert.Equal(SearchPlan.MaxSearches, searches);
+        Assert.True(plan.Incomplete);
     }
 }

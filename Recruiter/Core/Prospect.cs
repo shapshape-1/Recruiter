@@ -10,6 +10,15 @@ public enum ProspectKind
     Returner = 2,
 }
 
+public enum PlayerActivity
+{
+    /// <summary>Not in the current search, so they may be offline.</summary>
+    Unknown,
+    Online,
+    Busy,
+    Afk,
+}
+
 /// <summary>One player found by Player Search.</summary>
 public sealed record Prospect(
     string Name,
@@ -18,7 +27,7 @@ public sealed record Prospect(
     string Job,
     string Location,
     string CompanyTag,
-    bool IsBusy)
+    PlayerActivity Activity)
 {
     /// <summary>Identifies the player in the contact history and in /tell.</summary>
     public string Key => $"{Name}@{World}";
@@ -30,11 +39,19 @@ public sealed record Prospect(
         _ => "New",
     };
 
+    public string ActivityText => Activity switch
+    {
+        PlayerActivity.Online => "Online",
+        PlayerActivity.Busy => "Busy",
+        PlayerActivity.Afk => "AFK",
+        _ => string.Empty,
+    };
+
     /// <summary>A player known only from the contact history, not from the current search.</summary>
     public static Prospect FromKey(string key)
     {
         var parts = key.Split('@', 2);
         return new Prospect(parts[0], parts.Length > 1 ? parts[1] : string.Empty, ProspectKind.None,
-            string.Empty, string.Empty, string.Empty, false);
+            string.Empty, string.Empty, string.Empty, PlayerActivity.Unknown);
     }
 }

@@ -10,6 +10,7 @@ public enum ProspectColumn
     Status,
     Name,
     Reply,
+    Activity,
     Kind,
     World,
     Job,
@@ -28,6 +29,7 @@ public static class ProspectSort
         {
             ProspectColumn.Status => statusText,
             ProspectColumn.Reply => replyText,
+            ProspectColumn.Activity => p => p.ActivityText,
             ProspectColumn.Kind => p => p.KindText,
             ProspectColumn.World => p => p.World,
             ProspectColumn.Job => p => p.Job,

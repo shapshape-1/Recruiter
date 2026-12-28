@@ -12,24 +12,20 @@ using OnlineStatus = FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyCommonList
 namespace Recruiter.Game;
 
 /// <summary>
-/// Runs the game's own Player Search, once for New Adventurers and once for Returners.
-/// Separate searches because the game returns at most 200 players for each.
+/// Runs the game's own Player Search in every zone for New Adventurers and Returners.
+/// <see cref="SearchPlan"/> splits it into smaller searches when there are too many players for one.
 /// </summary>
 public sealed unsafe class PlayerSearch
 {
-    private const ushort MinLevel = 1;
-    private const ushort MaxLevel = 100;
-
-    private static readonly OnlineStatus[] Passes = [OnlineStatus.NewAdventurer, OnlineStatus.Returner];
-
-    // Results arrive in pages of 10 with no simple "finished" flag, so a pass ends once the count stops growing.
+    // Results arrive in pages of 10 with no simple "finished" flag, so a search ends once the count stops growing.
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(1.5);
     private static readonly TimeSpan NoResultsTime = TimeSpan.FromSeconds(6);
-    private static readonly TimeSpan PassTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan PauseBetweenPasses = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan PauseBetweenSearches = TimeSpan.FromSeconds(3);
 
     private readonly Dictionary<string, Prospect> found = [];
-    private int pass = -1;
+    private List<Prospect> previous = [];
+    private SearchPlan? plan;
     private bool requested;
     private int rawTotal;
     private uint lastCount;
@@ -37,29 +33,33 @@ public sealed unsafe class PlayerSearch
     private DateTime requestedAt;
     private DateTime lastGrowth;
 
-    public bool IsRunning => pass >= 0;
+    public bool IsRunning => plan != null;
     public string Status { get; private set; } = "Press Find players to search.";
     public List<Prospect> Results { get; private set; } = [];
 
-    public void Start()
+    /// <param name="refresh">Keep the current list on screen, update it, and drop players who went offline.</param>
+    public void Start(bool refresh)
     {
         if (IsRunning)
             return;
 
         OpenGameWindow();
         found.Clear();
+        previous = refresh ? Results : [];
+        ShowResults(true);
         rawTotal = 0;
-        pass = 0;
+        plan = new SearchPlan();
         requested = false;
         startAt = DateTime.UtcNow.AddMilliseconds(500);
         Status = "Opening Player Search...";
     }
 
+    /// <summary>Ends the search early and keeps the players found so far.</summary>
     public void Cancel(string reason)
     {
         if (!IsRunning)
             return;
-        pass = -1;
+        plan = null;
         Status = reason;
     }
 
@@ -69,21 +69,22 @@ public sealed unsafe class PlayerSearch
         if (IsRunning)
             return;
         found.Clear();
+        previous = [];
         rawTotal = 0;
         Collect();
-        Finish();
+        Finish(false);
     }
 
     public void Update()
     {
-        if (!IsRunning)
+        if (plan == null)
             return;
 
         var now = DateTime.UtcNow;
         if (!requested)
         {
-            if (now >= startAt)
-                Request(now);
+            if (now >= startAt && plan.Current is { } step)
+                Request(step, now);
             return;
         }
 
@@ -102,21 +103,25 @@ public sealed unsafe class PlayerSearch
         }
 
         var done = count > 0 ? now - lastGrowth >= SettleTime : now - requestedAt >= NoResultsTime;
-        if (!done && now - requestedAt < PassTimeout)
+        if (!done && now - requestedAt < SearchTimeout)
             return;
 
         Collect();
-        pass++;
+        plan.Complete((int)count);
         requested = false;
-        startAt = now + PauseBetweenPasses;
-        if (pass >= Passes.Length)
-        {
-            pass = -1;
-            Finish();
-        }
+        startAt = now + PauseBetweenSearches;
+        ShowResults(true);
+        if (plan.Current != null)
+            return;
+
+        var incomplete = plan.Incomplete;
+        plan = null;
+        Finish(incomplete);
+        if (incomplete)
+            Status += " There may be more: the game limits how many it returns.";
     }
 
-    private void Request(DateTime now)
+    private void Request(SearchStep step, DateTime now)
     {
         var proxy = InfoProxySearch.Instance();
         if (proxy == null)
@@ -127,24 +132,23 @@ public sealed unsafe class PlayerSearch
 
         proxy->ClearData();
         proxy->NameString = string.Empty;
-        proxy->JobMask = ulong.MaxValue;
-        proxy->LevelMin = MinLevel;
-        proxy->LevelMax = MaxLevel;
+        proxy->JobMask = step.Jobs;
+        proxy->LevelMin = (ushort)step.MinLevel;
+        proxy->LevelMax = (ushort)step.MaxLevel;
         proxy->GrandCompanyMask = byte.MaxValue;
         proxy->LanguageMask = byte.MaxValue;
-        proxy->LocationCount = 0;
-        proxy->OnlineStatusMask = (ulong)Passes[pass];
+        proxy->LocationCount = 0; // No location filter: every zone.
+        proxy->OnlineStatusMask = (ulong)(step.Kind == ProspectKind.NewAdventurer ? OnlineStatus.NewAdventurer : OnlineStatus.Returner);
 
         // The return value is only logged: whether players arrive is what decides the outcome.
         var accepted = proxy->RequestData();
-        Plugin.Log.Debug("Player search for {Status}: RequestData returned {Accepted}", Passes[pass], accepted);
+        Plugin.Log.Debug("Player search {Step}: RequestData returned {Accepted}", step, accepted);
 
         requested = true;
         requestedAt = lastGrowth = now;
         lastCount = 0;
-        Status = Passes[pass] == OnlineStatus.NewAdventurer
-            ? "Searching for New Adventurers..."
-            : "Searching for Returners...";
+        var who = step.Kind == ProspectKind.NewAdventurer ? "New Adventurers" : "Returners";
+        Status = $"Searching for {who}, level {step.MinLevel}-{step.MaxLevel}... {found.Count} found so far.";
     }
 
     private void Collect()
@@ -182,19 +186,25 @@ public sealed unsafe class PlayerSearch
                 jobs.GetRowOrDefault(entry.Job)?.Abbreviation.ExtractText().Trim() ?? string.Empty,
                 territories.GetRowOrDefault(entry.Location)?.PlaceName.ValueNullable?.Name.ExtractText().Trim() ?? string.Empty,
                 entry.FCTagString.Trim(),
-                entry.State.HasFlag(OnlineStatus.Busy));
+                entry.State.HasFlag(OnlineStatus.AwayFromKeyboard) ? PlayerActivity.Afk
+                : entry.State.HasFlag(OnlineStatus.Busy) ? PlayerActivity.Busy
+                : PlayerActivity.Online);
             found[prospect.Key] = prospect;
         }
     }
 
-    private void Finish()
+    private void ShowResults(bool keepMissing) => Results = ProspectList.Merge(previous, found, keepMissing);
+
+    private void Finish(bool incomplete)
     {
-        Results = found.Values.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        Status = (Results.Count, rawTotal) switch
+        // A search that returned nobody has failed, and a cut-off one proves nothing about who is offline.
+        ShowResults(incomplete || rawTotal == 0);
+        var zones = Results.Select(p => p.Location).Where(l => l.Length > 0).Distinct().Count();
+        Status = (found.Count, rawTotal) switch
         {
             (0, 0) => "No players came back. Search in the game's Player Search window, then press Import.",
             (0, _) => $"The search returned {rawTotal} players, but none are New Adventurers or Returners.",
-            _ => $"Found {Results.Count} new or returning players.",
+            _ => $"Found {Results.Count} new or returning players in {zones} zones.",
         };
     }
 

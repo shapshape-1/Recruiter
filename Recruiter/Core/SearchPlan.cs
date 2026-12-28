@@ -1,0 +1,80 @@
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Recruiter.Core;
+
+public sealed record SearchStep(ProspectKind Kind, int MinLevel, int MaxLevel)
+{
+    /// <summary>Which jobs to include, one bit each. All of them unless one level alone is too full.</summary>
+    public ulong Jobs { get; init; } = ulong.MaxValue;
+
+    /// <summary>Halves the level range, or the jobs once a single level is left. Null when neither is possible.</summary>
+    public (SearchStep First, SearchStep Second)? Split()
+    {
+        if (MinLevel < MaxLevel)
+        {
+            var middle = (MinLevel + MaxLevel) / 2;
+            return (this with { MaxLevel = middle }, this with { MinLevel = middle + 1 });
+        }
+
+        var bits = BitOperations.PopCount(Jobs);
+        if (bits < 2)
+            return null;
+
+        var rest = Jobs;
+        for (var i = 0; i < bits / 2; i++)
+            rest &= rest - 1; // Clears the lowest set bit.
+        return (this with { Jobs = Jobs & ~rest }, this with { Jobs = rest });
+    }
+}
+
+/// <summary>
+/// Decides which searches to run. The game returns at most 200 players for one search, so a full one is
+/// repeated as two smaller ones until everything fits.
+/// </summary>
+public sealed class SearchPlan
+{
+    public const int GameLimit = 200;
+    public const int MaxLevel = 100;
+
+    /// <summary>Keeps a very busy world from searching forever.</summary>
+    public const int MaxSearches = 40;
+
+    private readonly Stack<SearchStep> remaining = new();
+    private int done;
+
+    public SearchPlan()
+    {
+        remaining.Push(new SearchStep(ProspectKind.Returner, 1, MaxLevel));
+        remaining.Push(new SearchStep(ProspectKind.NewAdventurer, 1, MaxLevel));
+    }
+
+    /// <summary>The search to run now, or null when finished.</summary>
+    public SearchStep? Current => done < MaxSearches && remaining.TryPeek(out var step) ? step : null;
+
+    /// <summary>True when some players were probably left out.</summary>
+    public bool Incomplete { get; private set; }
+
+    /// <param name="returned">How many players the game returned.</param>
+    public void Complete(int returned)
+    {
+        var step = remaining.Pop();
+        done++;
+
+        if (returned >= GameLimit)
+        {
+            if (step.Split() is { } halves)
+            {
+                remaining.Push(halves.Second);
+                remaining.Push(halves.First);
+            }
+            else
+            {
+                Incomplete = true;
+            }
+        }
+
+        if (done >= MaxSearches && remaining.Count > 0)
+            Incomplete = true;
+    }
+}

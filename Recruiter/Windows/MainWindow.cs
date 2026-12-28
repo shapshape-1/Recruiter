@@ -18,6 +18,8 @@ public sealed class MainWindow : Window
     private static readonly Vector4 Amber = new(0.95f, 0.70f, 0.25f, 1f);
     private static readonly Vector4 Blue = new(0.40f, 0.70f, 1f, 1f);
     private static readonly Vector4 Gold = new(1f, 0.85f, 0.30f, 1f);
+    private static readonly Vector4 Grey = new(0.55f, 0.55f, 0.55f, 1f);
+    private static readonly Vector4 Purple = new(0.80f, 0.55f, 1f, 1f);
     private const int ReplyPreviewLength = 45;
 
     private readonly Configuration config;
@@ -71,7 +73,7 @@ public sealed class MainWindow : Window
         var players = ProspectList.Build(search.Results, IsVisible, history, DateTime.UtcNow);
         var sorted = ProspectSort.Sort(players, sortColumn, sortDescending,
             p => Describe(p).Label, p => history.Find(p.Key)?.LastReply ?? string.Empty);
-        var visible = ProspectList.WaitingFirst(sorted, history);
+        var visible = ProspectList.Prioritize(sorted, history);
         var keys = visible.Select(p => p.Key).ToList();
         selection.Prune(keys);
 
@@ -117,8 +119,18 @@ public sealed class MainWindow : Window
             if (ImGui.Button("Find players", ImGuiHelpers.ScaledVector2(120, 0)))
             {
                 selection.Clear();
-                search.Start();
+                search.Start(false);
             }
+
+            ImGui.SameLine();
+            using (ImRaii.Disabled(search.Results.Count == 0))
+            {
+                if (ImGui.Button("Refresh"))
+                    search.Start(true);
+            }
+
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("Search again, update who is online or AFK, and remove players who logged off.\nYour selection stays.");
 
             ImGui.SameLine();
             if (ImGui.Button("Import"))
@@ -132,6 +144,13 @@ public sealed class MainWindow : Window
             ImGui.SetTooltip("Copy the results already showing in the game's Player Search window.");
 
         ImGui.SameLine();
+        if (search.IsRunning)
+        {
+            if (ImGui.Button("Stop search"))
+                search.Cancel($"Search stopped. Showing the {search.Results.Count} players found so far.");
+            ImGui.SameLine();
+        }
+
         ImGui.TextUnformatted(search.Status);
 
         var waiting = history.WaitingCount;
@@ -159,7 +178,7 @@ public sealed class MainWindow : Window
         // Fixed fit without Resizable keeps every column exactly as wide as its longest text.
         const ImGuiTableFlags flags = ImGuiTableFlags.ScrollY | ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInner
                                       | ImGuiTableFlags.Sortable | ImGuiTableFlags.SizingFixedFit;
-        using var table = ImRaii.Table("prospectsWithReplies", 9, flags, new Vector2(0, -footerHeight));
+        using var table = ImRaii.Table("prospectsWithActivity", 10, flags, new Vector2(0, -footerHeight));
         if (!table)
             return;
 
@@ -169,6 +188,7 @@ public sealed class MainWindow : Window
         ImGui.TableSetupColumn("Reached out");
         ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.DefaultSort);
         ImGui.TableSetupColumn("Reply");
+        ImGui.TableSetupColumn("Status");
         ImGui.TableSetupColumn("Type");
         ImGui.TableSetupColumn("World");
         ImGui.TableSetupColumn("Job");
@@ -183,9 +203,12 @@ public sealed class MainWindow : Window
             using var id = ImRaii.PushId(player.Key);
             var record = history.Find(player.Key);
             var (label, color) = Describe(player);
+            var isAfk = player.Activity == PlayerActivity.Afk;
+            using var dim = ImRaii.PushColor(ImGuiCol.Text, Grey, isAfk && record?.Waiting != true);
 
             ImGui.TableNextRow();
-            ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(record?.Waiting == true ? Gold with { W = 0.30f } : color with { W = 0.18f }));
+            ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(
+                record?.Waiting == true ? Gold with { W = 0.30f } : isAfk ? Grey with { W = 0.25f } : color with { W = 0.18f }));
 
             ImGui.TableNextColumn();
             if (ImGui.Selectable($"{i + 1}", selection.Contains(player.Key), ImGuiSelectableFlags.SpanAllColumns))
@@ -205,13 +228,20 @@ public sealed class MainWindow : Window
             ImGui.TableNextColumn();
             DrawReply(record);
             ImGui.TableNextColumn();
+            ImGui.TextColored(player.Activity switch
+            {
+                PlayerActivity.Afk => Purple,
+                PlayerActivity.Busy => Amber,
+                _ => Green,
+            }, isAfk ? "** AFK **" : player.ActivityText);
+            ImGui.TableNextColumn();
             ImGui.TextUnformatted(player.KindText);
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(player.World);
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(player.Job);
             ImGui.TableNextColumn();
-            ImGui.TextUnformatted(player.IsBusy ? $"{player.Location} (Busy)" : player.Location);
+            ImGui.TextUnformatted(player.Location);
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(player.CompanyTag);
         }
