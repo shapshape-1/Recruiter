@@ -1,0 +1,36 @@
+using System;
+using System.Collections.Generic;
+
+namespace Recruiter.Core;
+
+public enum ContactStatus
+{
+    /// <summary>The game showed the outgoing tell, or the user marked the player by hand.</summary>
+    Contacted,
+
+    /// <summary>A tell was attempted but the game never showed it going out.</summary>
+    Unconfirmed,
+}
+
+[Serializable]
+public sealed class ContactRecord
+{
+    public DateTime LastContactUtc { get; set; }
+    public ContactStatus Status { get; set; }
+    public string Message { get; set; } = string.Empty;
+}
+
+/// <summary>Who has been contacted before. Keys are "Name@World".</summary>
+public sealed class ContactHistory(Dictionary<string, ContactRecord> records)
+{
+    public int Count => records.Count;
+
+    public bool WasContacted(string key) => records.ContainsKey(key);
+
+    public ContactRecord? Find(string key) => records.GetValueOrDefault(key);
+
+    public void Record(string key, ContactStatus status, string message, DateTime utcNow) =>
+        records[key] = new ContactRecord { LastContactUtc = utcNow, Status = status, Message = message };
+
+    public void Forget(string key) => records.Remove(key);
+}

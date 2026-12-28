@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <!-- Raise this number to publish an update: every new version pushed to main becomes a release. -->
+    <Version>0.1.0.0</Version>
+    <Author>Recruiter contributors</Author>
+    <Name>Recruiter</Name>
+    <Punchline>Find new and returning players and invite them with a saved message.</Punchline>
+    <Description>Type /recruit to open. Searches for New Adventurers and Returners, shows who you have already contacted, and sends one of two saved messages to up to 10 players you select.</Description>
+    <Tags>recruit;free company;social;search</Tags>
+  </PropertyGroup>
+</Project>

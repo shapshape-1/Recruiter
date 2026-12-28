@@ -1,0 +1,49 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download Dalamud
+        run: |
+          curl -sSfL -o /tmp/dalamud.zip https://goatcorp.github.io/dalamud-distrib/latest.zip
+          mkdir -p ~/.xlcore/dalamud/Hooks/dev
+          unzip -q /tmp/dalamud.zip -d ~/.xlcore/dalamud/Hooks/dev
+
+      - name: Test
+        run: dotnet test Recruiter.Tests
+
+      - name: Build
+        run: dotnet build Recruiter -c Release
+
+      - name: Release new version
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=Recruiter/bin/Release/Recruiter
+          tag="v$(jq -r .AssemblyVersion "$out/Recruiter.json")"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag is already released. Raise <Version> in Recruiter.csproj to publish an update."
+            exit 0
+          fi
+          python3 scripts/make_repo_json.py "$out/Recruiter.json" "$GITHUB_REPOSITORY" repo.json
+          gh release create "$tag" "$out/latest.zip" repo.json --target "$GITHUB_SHA" --title "$tag" --generate-notes
