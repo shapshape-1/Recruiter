@@ -21,6 +21,9 @@ public sealed class ContactRecord
     public DateTime LastContactUtc { get; set; }
     public ContactStatus Status { get; set; }
     public string Message { get; set; } = string.Empty;
+
+    /// <summary>Name of the last script sent. Empty when marked by hand.</summary>
+    public string Script { get; set; } = string.Empty;
 }
 
 /// <summary>Who has been contacted before. Keys are "Name@World".</summary>
@@ -32,8 +35,8 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records)
 
     public ContactRecord? Find(string key) => records.GetValueOrDefault(key);
 
-    public void Record(string key, ContactStatus status, string message, DateTime utcNow) =>
-        records[key] = new ContactRecord { LastContactUtc = utcNow, Status = status, Message = message };
+    public void Record(string key, ContactStatus status, string message, DateTime utcNow, string script = "") =>
+        records[key] = new ContactRecord { LastContactUtc = utcNow, Status = status, Message = message, Script = script };
 
     public void Forget(string key) => records.Remove(key);
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
@@ -9,6 +10,36 @@ public sealed class MessageTemplate
 {
     public string Title { get; set; } = string.Empty;
     public string Text { get; set; } = string.Empty;
+
+    /// <summary>For opening messages: players who were already contacted are skipped.</summary>
+    public bool OnlyNew { get; set; }
+}
+
+public static class DefaultScripts
+{
+    public const string OldSecondText = "Hi {first}, welcome back! Our Free Company is looking for members. Would you like to join us?";
+
+    public static List<MessageTemplate> Create() =>
+    [
+        new() { Title = "Initiate", OnlyNew = true, Text = "Hi {first}! Welcome to Eorzea. Our Free Company is happy to help new players. Would you like an invite?" },
+        new() { Title = "FC Info", Text = InfoText },
+    ];
+
+    private const string InfoText = "Thanks for the reply, {first}! We're a friendly Free Company that welcomes new and returning players, and we're happy to help with dungeons, gear and questions. Would you like to join? Just say yes and I'll send the invite.";
+
+    /// <summary>Turns the two numbered messages of version 1 into scripts, keeping any text the user wrote.</summary>
+    public static void Upgrade(List<MessageTemplate> scripts)
+    {
+        var defaults = Create();
+        for (var i = 0; i < defaults.Count && i < scripts.Count; i++)
+        {
+            scripts[i].Title = defaults[i].Title;
+            scripts[i].OnlyNew = defaults[i].OnlyNew;
+        }
+
+        if (scripts.Count > 1 && scripts[1].Text == OldSecondText)
+            scripts[1].Text = InfoText;
+    }
 }
 
 public static class TellBuilder

@@ -28,7 +28,8 @@ public sealed class MainWindow : Window
     private bool sortDescending;
     private bool hideInCompany;
     private bool homeWorldOnly;
-    private bool inviteMessageOpen;
+    private bool editorOpen;
+    private int selectTab = -1;
     private bool limitHit;
     private bool saveNeeded;
 
@@ -43,7 +44,7 @@ public sealed class MainWindow : Window
         this.inviter = inviter;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(620, 480),
+            MinimumSize = new Vector2(620, 560),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue),
         };
     }
@@ -68,8 +69,11 @@ public sealed class MainWindow : Window
         var keys = visible.Select(p => p.Key).ToList();
         selection.Prune(keys);
 
-        var inviteLines = inviteMessageOpen ? 4 : 0;
-        var footerHeight = (ImGui.GetFrameHeightWithSpacing() * 4) + (ImGui.GetTextLineHeightWithSpacing() * (6 + inviteLines));
+        var frame = ImGui.GetFrameHeightWithSpacing();
+        var line = ImGui.GetTextLineHeightWithSpacing();
+        var buttonRows = (config.Messages.Count + ButtonsPerRow()) / ButtonsPerRow();
+        var footerHeight = (buttonRows * (ScriptButtonHeight + ImGui.GetStyle().ItemSpacing.Y)) + (frame * 2)
+                           + (editorOpen ? (frame * 4) + (line * 6) : 0);
         DrawTable(visible, keys, footerHeight);
         DrawFooter(visible);
     }
@@ -81,13 +85,17 @@ public sealed class MainWindow : Window
         && !(hideInCompany && p.CompanyTag.Length > 0)
         && !(homeWorldOnly && p.World != Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText());
 
-    private (string Label, Vector4 Color) Describe(Prospect player) => history.Find(player.Key)?.Status switch
+    private (string Label, Vector4 Color) Describe(Prospect player)
     {
-        null => ("No", Green),
-        ContactStatus.Contacted => ("Yes", Red),
-        ContactStatus.Invited => ("Invited", Blue),
-        _ => ("Unconfirmed", Amber),
-    };
+        var record = history.Find(player.Key);
+        return record?.Status switch
+        {
+            null => ("No", Green),
+            ContactStatus.Contacted => (record.Script.Length > 0 ? $"Yes ({record.Script})" : "Yes", Red),
+            ContactStatus.Invited => ("Invited", Blue),
+            _ => ("Unconfirmed", Amber),
+        };
+    }
 
     private void DrawSearchBar()
     {
@@ -226,79 +234,167 @@ public sealed class MainWindow : Window
         }
     }
 
+    private static float ScriptButtonHeight => ImGui.GetFrameHeight() * 1.4f;
+
+    private static int ButtonsPerRow() =>
+        Math.Max(1, (int)(ImGui.GetContentRegionAvail().X / (150 * ImGuiHelpers.GlobalScale)));
+
     private void DrawFooter(List<Prospect> visible)
     {
         var selected = visible.Where(p => selection.Contains(p.Key)).ToList();
         using (ImRaii.Disabled(IsBusy))
         {
-            DrawMessageEditor();
-            DrawInviteMessageEditor();
-
-            var recipients = selected.Where(p => IsNew(p.Key)).ToList();
-            using (ImRaii.Disabled(recipients.Count == 0))
-            {
-                if (ImGui.Button($"Message {recipients.Count} selected###send", ImGuiHelpers.ScaledVector2(180, 0)))
-                {
-                    config.Save();
-                    inviter.ClearStatus();
-                    sender.Send(recipients, ActiveMessage.Text);
-                    if (sender.IsSending)
-                        selection.Clear();
-                }
-            }
-
-            ImGui.SameLine();
-            using (ImRaii.Disabled(selected.Count != 1))
-            {
-                if (ImGui.Button("Recruit", ImGuiHelpers.ScaledVector2(120, 0)))
-                {
-                    config.Save();
-                    inviter.Start(selected[0]);
-                }
-            }
+            DrawScriptButtons(selected);
+            DrawEditor();
         }
-
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("For a player who said yes. Select one player to send them a Free Company invite\nand the message that explains how to accept it.");
 
         if (sender.IsSending || inviter.IsRunning)
         {
-            ImGui.SameLine();
             if (ImGui.Button("Stop"))
             {
                 inviter.Stop("Stopped. No invite was sent.");
                 sender.Stop("Stopped.");
             }
+
+            ImGui.SameLine();
         }
 
         DrawStatus();
     }
 
-    private MessageTemplate ActiveMessage => config.Messages[Math.Clamp(config.ActiveMessage, 0, config.Messages.Length - 1)];
-
-    private void DrawMessageEditor()
+    /// <summary>One button for each script, then Recruit, stretched so that every row is full.</summary>
+    private void DrawScriptButtons(List<Prospect> selected)
     {
-        for (var i = 0; i < config.Messages.Length; i++)
+        var total = config.Messages.Count + 1;
+        var perRow = ButtonsPerRow();
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var rowWidth = ImGui.GetContentRegionAvail().X;
+
+        for (var i = 0; i < total; i++)
         {
-            if (i > 0)
+            var column = i % perRow;
+            if (column > 0)
                 ImGui.SameLine();
-            if (ImGui.RadioButton($"{config.Messages[i].Title}##message{i}", config.ActiveMessage == i))
+            var inRow = Math.Min(perRow, total - (i - column));
+            var size = new Vector2((rowWidth - (spacing * (inRow - 1))) / inRow, ScriptButtonHeight);
+
+            if (i < config.Messages.Count)
+                DrawScriptButton(i, selected, size);
+            else
+                DrawRecruitButton(i, selected, size);
+        }
+    }
+
+    private void DrawScriptButton(int index, List<Prospect> selected, Vector2 size)
+    {
+        var script = config.Messages[index];
+        var recipients = script.OnlyNew ? selected.Where(p => IsNew(p.Key)).ToList() : selected;
+        var count = recipients.Count > 0 ? $" ({recipients.Count})" : string.Empty;
+        using (ImRaii.Disabled(recipients.Count == 0))
+        {
+            if (ImGui.Button($"{index + 1}) {script.Title}{count}###script{index}", size))
             {
-                config.ActiveMessage = i;
                 config.Save();
+                inviter.ClearStatus();
+                sender.Send(recipients, script);
+                if (sender.IsSending)
+                    selection.Clear();
             }
         }
 
-        var message = ActiveMessage;
-        message.Text = EditText($"##text{config.ActiveMessage}", message.Text, 4);
-        ImGui.TextDisabled("{first} and {name} become the player's name. Saved automatically.");
+        if (!ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            return;
+        using var tooltip = ImRaii.Tooltip();
+        using var wrap = ImRaii.TextWrapPos(400 * ImGuiHelpers.GlobalScale);
+        ImGui.TextUnformatted(script.Text);
+        if (script.OnlyNew)
+            ImGui.TextDisabled("Only goes to players you have not contacted.");
     }
 
-    private void DrawInviteMessageEditor()
+    private void DrawRecruitButton(int index, List<Prospect> selected, Vector2 size)
     {
-        inviteMessageOpen = ImGui.CollapsingHeader("Message sent with the Free Company invite");
-        if (inviteMessageOpen)
-            config.InviteMessage = EditText("##inviteText", config.InviteMessage, 4);
+        using (ImRaii.Disabled(selected.Count != 1))
+        using (ImRaii.PushColor(ImGuiCol.Button, Blue with { W = 0.45f }))
+        {
+            if (ImGui.Button($"{index + 1}) Recruit###recruit", size))
+            {
+                config.Save();
+                inviter.Start(selected[0]);
+            }
+        }
+
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("For a player who said yes. Select one player to send them a Free Company invite\nand the message that explains how to accept it.");
+    }
+
+    private void DrawEditor()
+    {
+        editorOpen = ImGui.CollapsingHeader("Edit scripts");
+        if (!editorOpen)
+            return;
+
+        using var tabs = ImRaii.TabBar("scripts", ImGuiTabBarFlags.FittingPolicyScroll);
+        if (!tabs)
+            return;
+
+        var delete = -1;
+        for (var i = 0; i < config.Messages.Count; i++)
+        {
+            var script = config.Messages[i];
+            var flags = selectTab == i ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+            using var tab = ImRaii.TabItem($"{i + 1}) {script.Title}###tab{i}", flags);
+            if (!tab)
+                continue;
+
+            var title = script.Title;
+            ImGui.SetNextItemWidth(250 * ImGuiHelpers.GlobalScale);
+            if (ImGui.InputText($"Button name##title{i}", ref title, 40))
+                script.Title = title;
+            saveNeeded |= ImGui.IsItemDeactivatedAfterEdit();
+
+            script.Text = EditText($"##text{i}", script.Text, 4);
+
+            var onlyNew = script.OnlyNew;
+            if (ImGui.Checkbox("Skip players already contacted", ref onlyNew))
+            {
+                script.OnlyNew = onlyNew;
+                saveNeeded = true;
+            }
+
+            ImGui.SameLine();
+            using (ImRaii.Disabled(!ImGui.GetIO().KeyCtrl))
+            {
+                if (ImGui.Button("Delete script"))
+                    delete = i;
+            }
+
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("Hold Ctrl and click to delete this script.");
+            ImGui.TextDisabled("{first} and {name} become the player's name. Saved automatically.");
+        }
+
+        selectTab = -1;
+        using (var tab = ImRaii.TabItem("Recruit###tabRecruit"))
+        {
+            if (tab)
+            {
+                ImGui.TextDisabled("Sent right after the Free Company invite.");
+                config.InviteMessage = EditText("##inviteText", config.InviteMessage, 4);
+            }
+        }
+
+        if (ImGui.TabItemButton("+ Add script", ImGuiTabItemFlags.Trailing))
+        {
+            selectTab = config.Messages.Count;
+            config.Messages.Add(new MessageTemplate { Title = $"Script {selectTab + 1}" });
+            saveNeeded = true;
+        }
+
+        if (delete >= 0)
+        {
+            config.Messages.RemoveAt(delete);
+            saveNeeded = true;
+        }
     }
 
     private string EditText(string id, string text, int lines)

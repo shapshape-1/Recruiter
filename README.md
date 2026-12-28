@@ -1,6 +1,6 @@
 # Recruiter
 
-A Dalamud plugin for FFXIV that finds New Adventurers and Returners, remembers who you have contacted, and sends them one of two saved messages.
+A Dalamud plugin for FFXIV that finds New Adventurers and Returners, remembers who you have contacted, and sends them your saved scripts.
 
 ## Install
 
@@ -16,8 +16,10 @@ The GitHub repository must be public, or Dalamud cannot download from it.
 1. Type `/recruit`, then press **Find players**. If nothing comes back, search in the game's Player Search window and press **Import**.
 2. Green rows have not been contacted. Red rows have, and blue rows were invited to your Free Company. Amber means a message was tried but the game did not show it going out. This updates by itself, and right-click changes it by hand.
 3. Click a column title to sort. Click a player, Shift+click for a range, or Ctrl+click to add and remove. The limit is 10.
-4. Pick one of the two messages, edit it if you like, and press **Message selected**. Messages go out one every 4 seconds, and anyone already contacted is skipped.
+4. Press a script button to send it to the selected players. **Initiate** skips anyone already contacted. Messages go out one every 4 seconds.
 5. When a player says yes, select only them and press **Recruit**. It finds them in Player Search, sends the Free Company invite, then sends a message explaining how to accept. Press it again to send a new invite if theirs expired.
+
+Open **Edit scripts** to change a script, rename its button, delete it, or add as many more as you want.
 
 **Hide players already in a Free Company** and **My home world only** are switched on every time the window opens.
 

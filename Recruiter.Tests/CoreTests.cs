@@ -151,3 +151,28 @@ public class ContactHistoryTests
         Assert.False(history.WasContacted("A B@Odin"));
     }
 }
+
+public class DefaultScriptsTests
+{
+    [Fact]
+    public void Upgrade_renames_the_old_messages_and_keeps_custom_text()
+    {
+        var custom = new System.Collections.Generic.List<MessageTemplate>
+        {
+            new() { Title = "Message 1", Text = "mine" }, new() { Title = "Message 2", Text = "also mine" },
+        };
+        DefaultScripts.Upgrade(custom);
+        Assert.Equal(["Initiate", "FC Info"], custom.Select(s => s.Title));
+        Assert.Equal(["mine", "also mine"], custom.Select(s => s.Text));
+        Assert.Equal([true, false], custom.Select(s => s.OnlyNew));
+
+        var untouched = DefaultScripts.Create();
+        untouched[1].Text = DefaultScripts.OldSecondText;
+        DefaultScripts.Upgrade(untouched);
+        Assert.Equal(DefaultScripts.Create()[1].Text, untouched[1].Text);
+    }
+
+    [Fact]
+    public void Defaults_can_be_sent() => Assert.All(DefaultScripts.Create(), s =>
+        Assert.True(TellBuilder.TryBuild(s.Text, "Abcdefghijklmno Pqrst", "Behemothxxxx", out _, out _)));
+}

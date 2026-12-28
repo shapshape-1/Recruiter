@@ -32,7 +32,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public Plugin()
     {
-        var config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        var config = Configuration.Load();
         var history = new ContactHistory(config.Contacts);
         sender = new MessageSender(config, history);
         inviter = new CompanyInviter(config, history, sender);

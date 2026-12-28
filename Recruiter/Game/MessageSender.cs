@@ -15,15 +15,15 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
 
     private readonly Queue<Tell> queue = new();
     private Tell? pending;
+    private readonly List<string> unconfirmed = [];
     private DateTime nextSend;
 
-    /// <param name="IsFollowUp">Sent with an invite: the player's history already says so and must not change.</param>
-    private sealed record Tell(Prospect Player, string Command, bool IsFollowUp);
+    private sealed record Tell(Prospect Player, string Command, string Script);
 
     public bool IsSending => pending != null || queue.Count > 0;
     public string Status { get; private set; } = string.Empty;
 
-    public void Send(IReadOnlyList<Prospect> players, string template)
+    public void Send(IReadOnlyList<Prospect> players, MessageTemplate script)
     {
         if (IsSending)
             return;
@@ -34,19 +34,20 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
         {
             if (lines.Count == Selection.Max)
                 break;
-            if (history.WasContacted(player.Key))
+            if (script.OnlyNew && history.WasContacted(player.Key))
                 continue;
-            if (!TryPrepare(player, template, out var command, out var error))
+            if (!TryPrepare(player, script.Text, out var command, out var error))
             {
                 Status = error;
                 return;
             }
 
-            lines.Add(new Tell(player, command, false));
+            lines.Add(new Tell(player, command, script.Title));
         }
 
         foreach (var line in lines)
             queue.Enqueue(line);
+        unconfirmed.Clear();
         nextSend = DateTime.UtcNow;
     }
 
@@ -64,7 +65,8 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
     /// <summary>Sends the accept instructions to a player who was just invited.</summary>
     public void SendFollowUp(Prospect player, string command)
     {
-        queue.Enqueue(new Tell(player, command, true));
+        queue.Enqueue(new Tell(player, command, "Recruit"));
+        unconfirmed.Clear();
         nextSend = DateTime.UtcNow.AddSeconds(1);
     }
 
@@ -82,10 +84,10 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
         if (!IsSending || DateTime.UtcNow < nextSend)
             return;
 
-        var missed = SettlePending();
+        SettlePending();
         if (queue.Count == 0)
         {
-            Status = missed ? "Done, but the last message was not confirmed by the game." : "Done.";
+            Status = unconfirmed.Count == 0 ? "Done." : $"Done. The game did not confirm: {string.Join(", ", unconfirmed)}.";
             return;
         }
 
@@ -96,10 +98,10 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
         }
 
         var next = queue.Dequeue();
-        if (!next.IsFollowUp)
+        if (!history.WasContacted(next.Player.Key))
         {
-            // Recorded before sending: if anything goes wrong, nobody gets the message twice.
-            history.Record(next.Player.Key, ContactStatus.Unconfirmed, next.Command, DateTime.UtcNow);
+            // Recorded before sending: if anything goes wrong, nobody gets an opening message twice.
+            history.Record(next.Player.Key, ContactStatus.Unconfirmed, next.Command, DateTime.UtcNow, next.Script);
             config.Save();
         }
 
@@ -118,20 +120,19 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
             return;
 
         pending = null;
-        if (sent.IsFollowUp)
+        if (history.Find(sent.Player.Key)?.Status == ContactStatus.Invited)
             return;
-        history.Record(sent.Player.Key, ContactStatus.Contacted, sent.Command, DateTime.UtcNow);
+        history.Record(sent.Player.Key, ContactStatus.Contacted, sent.Command, DateTime.UtcNow, sent.Script);
         config.Save();
     }
 
-    /// <returns>True when the last message was never confirmed.</returns>
-    private bool SettlePending()
+    private void SettlePending()
     {
         if (pending is not { } sent)
-            return false;
+            return;
         Plugin.Log.Warning("No outgoing tell was seen for {Player}", sent.Player.Key);
+        unconfirmed.Add(sent.Player.Name);
         pending = null;
-        return true;
     }
 
     private static string Sanitize(string text)
