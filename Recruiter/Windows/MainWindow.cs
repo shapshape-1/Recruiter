@@ -17,7 +17,7 @@ public sealed class MainWindow : Window
     private static readonly Vector4 Red = new(0.95f, 0.35f, 0.35f, 1f);
     private static readonly Vector4 Amber = new(1f, 0.55f, 0.15f, 1f);
     private static readonly Vector4 Blue = new(0.40f, 0.70f, 1f, 1f);
-    private static readonly Vector4 Pink = new(1f, 0.45f, 0.85f, 1f);
+    private static readonly Vector4 Lavender = new(0.72f, 0.64f, 1f, 1f);
     private static readonly Vector4 Yellow = new(1f, 0.90f, 0.20f, 1f);
     private const int ReplyPreviewLength = 45;
 
@@ -48,7 +48,7 @@ public sealed class MainWindow : Window
         this.inviter = inviter;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(620, 600),
+            MinimumSize = new Vector2(760, 600),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue),
         };
     }
@@ -156,7 +156,7 @@ public sealed class MainWindow : Window
         if (waiting > 0)
         {
             ImGui.SameLine();
-            ImGui.TextColored(Pink, waiting == 1 ? "1 reply to answer" : $"{waiting} replies to answer");
+            ImGui.TextColored(Lavender, waiting == 1 ? "1 reply to answer" : $"{waiting} replies to answer");
         }
 
         var hideContacted = config.HideContacted;
@@ -170,6 +170,13 @@ public sealed class MainWindow : Window
         ImGui.Checkbox("Hide players already in a Free Company", ref hideInCompany);
         ImGui.SameLine();
         ImGui.Checkbox("My home world only", ref homeWorldOnly);
+        ImGui.SameLine();
+        var glow = config.ReplyGlow;
+        if (ImGui.Checkbox("Glow on replies", ref glow))
+        {
+            config.ReplyGlow = glow;
+            config.Save();
+        }
     }
 
     private void DrawTable(List<Prospect> visible, List<string> keys, float footerHeight)
@@ -206,7 +213,7 @@ public sealed class MainWindow : Window
 
             ImGui.TableNextRow();
             ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(
-                record?.Waiting == true ? Pink with { W = PulseAlpha() } : isAfk ? Yellow with { W = 0.25f } : color with { W = 0.18f }));
+                record?.Waiting == true ? Lavender with { W = ReplyAlpha() } : isAfk ? Yellow with { W = 0.25f } : color with { W = 0.18f }));
 
             ImGui.TableNextColumn();
             if (ImGui.Selectable($"{i + 1}", selection.Contains(player.Key), ImGuiSelectableFlags.SpanAllColumns))
@@ -255,8 +262,9 @@ public sealed class MainWindow : Window
         specs.SpecsDirty = false;
     }
 
-    /// <summary>A soft pulse of about one and a half seconds, so unanswered replies catch the eye.</summary>
-    private static float PulseAlpha() => 0.35f + (0.20f * MathF.Sin((float)(ImGui.GetTime() * 4 % Math.Tau)));
+    /// <summary>A slow, faint glow of about five seconds, or a steady color when switched off.</summary>
+    private float ReplyAlpha() =>
+        config.ReplyGlow ? 0.28f + (0.08f * MathF.Sin((float)(ImGui.GetTime() * 1.25 % Math.Tau))) : 0.28f;
 
     private static void DrawReply(ContactRecord? record)
     {
@@ -270,7 +278,7 @@ public sealed class MainWindow : Window
             ReplyTone.Yes => ("[Yes?] ", Green),
             ReplyTone.No => ("[No?] ", Red),
             ReplyTone.Question => ("[Question] ", Blue),
-            _ => (string.Empty, Pink),
+            _ => (string.Empty, Lavender),
         };
         if (record.Waiting)
             ImGui.TextColored(color, hint + preview);
@@ -335,7 +343,7 @@ public sealed class MainWindow : Window
         using var wrap = ImRaii.TextWrapPos(0f);
         foreach (var line in chat)
         {
-            using var color = ImRaii.PushColor(ImGuiCol.Text, line.FromThem ? Pink : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
+            using var color = ImRaii.PushColor(ImGuiCol.Text, line.FromThem ? Lavender : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
             ImGui.TextUnformatted($"[{line.Utc.ToLocalTime():t}] {(line.FromThem ? player.Name : "You")}: {line.Text}");
         }
 

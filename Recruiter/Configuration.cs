@@ -19,6 +19,7 @@ public sealed class Configuration : IPluginConfiguration
     public List<MessageTemplate> Messages { get; set; } = DefaultScripts.Create();
 
     public bool HideContacted { get; set; }
+    public bool ReplyGlow { get; set; } = true;
 
     /// <summary>Sent right after a Free Company invite.</summary>
     public string InviteMessage { get; set; } =
