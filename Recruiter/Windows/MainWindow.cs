@@ -15,11 +15,10 @@ public sealed class MainWindow : Window
 {
     private static readonly Vector4 Green = new(0.35f, 0.85f, 0.40f, 1f);
     private static readonly Vector4 Red = new(0.95f, 0.35f, 0.35f, 1f);
-    private static readonly Vector4 Amber = new(0.95f, 0.70f, 0.25f, 1f);
+    private static readonly Vector4 Amber = new(1f, 0.55f, 0.15f, 1f);
     private static readonly Vector4 Blue = new(0.40f, 0.70f, 1f, 1f);
-    private static readonly Vector4 Gold = new(1f, 0.85f, 0.30f, 1f);
-    private static readonly Vector4 Grey = new(0.55f, 0.55f, 0.55f, 1f);
-    private static readonly Vector4 Purple = new(0.80f, 0.55f, 1f, 1f);
+    private static readonly Vector4 Pink = new(1f, 0.45f, 0.85f, 1f);
+    private static readonly Vector4 Yellow = new(1f, 0.90f, 0.20f, 1f);
     private const int ReplyPreviewLength = 45;
 
     private readonly Configuration config;
@@ -157,7 +156,7 @@ public sealed class MainWindow : Window
         if (waiting > 0)
         {
             ImGui.SameLine();
-            ImGui.TextColored(Gold, waiting == 1 ? "1 reply to answer" : $"{waiting} replies to answer");
+            ImGui.TextColored(Pink, waiting == 1 ? "1 reply to answer" : $"{waiting} replies to answer");
         }
 
         var hideContacted = config.HideContacted;
@@ -204,11 +203,10 @@ public sealed class MainWindow : Window
             var record = history.Find(player.Key);
             var (label, color) = Describe(player);
             var isAfk = player.Activity == PlayerActivity.Afk;
-            using var dim = ImRaii.PushColor(ImGuiCol.Text, Grey, isAfk && record?.Waiting != true);
 
             ImGui.TableNextRow();
             ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(
-                record?.Waiting == true ? Gold with { W = 0.30f } : isAfk ? Grey with { W = 0.25f } : color with { W = 0.18f }));
+                record?.Waiting == true ? Pink with { W = PulseAlpha() } : isAfk ? Yellow with { W = 0.25f } : color with { W = 0.18f }));
 
             ImGui.TableNextColumn();
             if (ImGui.Selectable($"{i + 1}", selection.Contains(player.Key), ImGuiSelectableFlags.SpanAllColumns))
@@ -230,7 +228,7 @@ public sealed class MainWindow : Window
             ImGui.TableNextColumn();
             ImGui.TextColored(player.Activity switch
             {
-                PlayerActivity.Afk => Purple,
+                PlayerActivity.Afk => Yellow,
                 PlayerActivity.Busy => Amber,
                 _ => Green,
             }, isAfk ? "** AFK **" : player.ActivityText);
@@ -257,6 +255,9 @@ public sealed class MainWindow : Window
         specs.SpecsDirty = false;
     }
 
+    /// <summary>A soft pulse of about one and a half seconds, so unanswered replies catch the eye.</summary>
+    private static float PulseAlpha() => 0.35f + (0.20f * MathF.Sin((float)(ImGui.GetTime() * 4 % Math.Tau)));
+
     private static void DrawReply(ContactRecord? record)
     {
         if (record == null || record.LastReply.Length == 0)
@@ -269,7 +270,7 @@ public sealed class MainWindow : Window
             ReplyTone.Yes => ("[Yes?] ", Green),
             ReplyTone.No => ("[No?] ", Red),
             ReplyTone.Question => ("[Question] ", Blue),
-            _ => (string.Empty, Gold),
+            _ => (string.Empty, Pink),
         };
         if (record.Waiting)
             ImGui.TextColored(color, hint + preview);
@@ -334,7 +335,7 @@ public sealed class MainWindow : Window
         using var wrap = ImRaii.TextWrapPos(0f);
         foreach (var line in chat)
         {
-            using var color = ImRaii.PushColor(ImGuiCol.Text, line.FromThem ? Gold : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
+            using var color = ImRaii.PushColor(ImGuiCol.Text, line.FromThem ? Pink : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
             ImGui.TextUnformatted($"[{line.Utc.ToLocalTime():t}] {(line.FromThem ? player.Name : "You")}: {line.Text}");
         }
 
