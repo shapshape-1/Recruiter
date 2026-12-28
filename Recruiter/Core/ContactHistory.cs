@@ -10,6 +10,9 @@ public enum ContactStatus
 
     /// <summary>A tell was attempted but the game never showed it going out.</summary>
     Unconfirmed,
+
+    /// <summary>A Free Company invite was sent. Saved as a number, so new values go at the end.</summary>
+    Invited,
 }
 
 [Serializable]

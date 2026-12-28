@@ -54,13 +54,62 @@ public class SelectionTests
     }
 
     [Fact]
-    public void Contacted_rows_are_skipped()
+    public void Ranges_skip_contacted_rows_but_a_direct_click_selects_them()
     {
         Click(0);
         Click(4, shift: true, can: k => k != "P2");
         Assert.Equal([0, 1, 3, 4], Selected());
-        selection.Prune(Rows, k => k != "P3");
-        Assert.Equal([0, 1, 4], Selected());
+        Click(2, can: k => k != "P2");
+        Assert.Equal([2], Selected());
+        selection.Prune(["P1"]);
+        Assert.Empty(Selected());
+    }
+}
+
+public class ProspectSortTests
+{
+    private static Prospect Player(string name, string job) =>
+        new(name, "Odin", ProspectKind.NewAdventurer, job, "Gridania", "", false);
+
+    [Fact]
+    public void Sorts_by_the_column_then_by_name()
+    {
+        Prospect[] players = [Player("b B", "WHM"), Player("C C", "ACN"), Player("A A", "WHM")];
+        string Names(ProspectColumn column, bool descending) =>
+            string.Join(",", ProspectSort.Sort(players, column, descending, p => p.Name == "C C" ? "Yes" : "No").Select(p => p.Name));
+
+        Assert.Equal("A A,b B,C C", Names(ProspectColumn.Name, false));
+        Assert.Equal("C C,A A,b B", Names(ProspectColumn.Job, false));
+        Assert.Equal("A A,b B,C C", Names(ProspectColumn.Job, true));
+        Assert.Equal("C C,A A,b B", Names(ProspectColumn.Status, true));
+    }
+}
+
+public class InviteTests
+{
+    [Theory]
+    [InlineData("Invite Tataru Taru to your\nfree company?", true)]
+    [InlineData("Invite Tataru Tarutaru to your free company?", false)]
+    [InlineData("Invite Other Person to your free company?", false)]
+    [InlineData("Dismiss Tataru Taru from your free company?", false)]
+    public void Only_the_invite_prompt_for_that_player_matches(string prompt, bool expected) =>
+        Assert.Equal(expected, InvitePrompt.Matches(prompt, "Invite  to your free company?", "Tataru Taru"));
+
+    [Fact]
+    public void Searches_by_the_longer_name_part()
+    {
+        Assert.Equal("/search forename \"Tataru\" JA EN FR DE", NameSearch.Command("Tataru Taru"));
+        Assert.Equal("/search surname \"Leveilleur\" JA EN FR DE", NameSearch.Command("Alisaie Leveilleur"));
+    }
+
+    [Fact]
+    public void Default_instructions_fit_in_one_message_for_the_longest_name()
+    {
+        var text = System.Text.RegularExpressions.Regex.Match(
+            System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "Configuration.cs")),
+            "InviteMessage.*?\"(.*?)\";", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        Assert.True(text.Length > 100);
+        Assert.True(TellBuilder.TryBuild(text, "Abcdefghijklmno Pqrst", "Behemothxxxx", out _, out var error), error);
     }
 }
 

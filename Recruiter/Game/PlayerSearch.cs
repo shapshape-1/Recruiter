@@ -38,7 +38,7 @@ public sealed unsafe class PlayerSearch
     private DateTime lastGrowth;
 
     public bool IsRunning => pass >= 0;
-    public string Status { get; private set; } = "Press Recruit to search.";
+    public string Status { get; private set; } = "Press Find players to search.";
     public List<Prospect> Results { get; private set; } = [];
 
     public void Start()
@@ -159,8 +159,8 @@ public sealed unsafe class PlayerSearch
 
         foreach (ref readonly var entry in proxy->CharDataSpan)
         {
-            var name = entry.NameString;
-            var world = worlds.GetRowOrDefault(entry.HomeWorld)?.Name.ExtractText();
+            var name = entry.NameString.Trim();
+            var world = worlds.GetRowOrDefault(entry.HomeWorld)?.Name.ExtractText().Trim();
             if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(world))
                 continue;
 
@@ -179,9 +179,9 @@ public sealed unsafe class PlayerSearch
                 name,
                 world,
                 kind,
-                jobs.GetRowOrDefault(entry.Job)?.Abbreviation.ExtractText() ?? string.Empty,
-                territories.GetRowOrDefault(entry.Location)?.PlaceName.ValueNullable?.Name.ExtractText() ?? string.Empty,
-                entry.FCTagString,
+                jobs.GetRowOrDefault(entry.Job)?.Abbreviation.ExtractText().Trim() ?? string.Empty,
+                territories.GetRowOrDefault(entry.Location)?.PlaceName.ValueNullable?.Name.ExtractText().Trim() ?? string.Empty,
+                entry.FCTagString.Trim(),
                 entry.State.HasFlag(OnlineStatus.Busy));
             found[prospect.Key] = prospect;
         }

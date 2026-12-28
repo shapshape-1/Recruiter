@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Recruiter.Core;
 
@@ -24,9 +23,9 @@ public sealed class Selection
 
     /// <param name="visible">Keys in the order they are shown.</param>
     /// <param name="key">The clicked row.</param>
-    /// <param name="canSelect">Rows this rejects are never selected, and a range skips over them.</param>
+    /// <param name="inRange">A Shift+click range skips rows this rejects. They can still be clicked one by one.</param>
     /// <returns>False when the limit kept a row from being selected.</returns>
-    public bool Click(IReadOnlyList<string> visible, string key, bool shift, bool ctrl, Func<string, bool> canSelect)
+    public bool Click(IReadOnlyList<string> visible, string key, bool shift, bool ctrl, Func<string, bool> inRange)
     {
         var clicked = IndexOf(visible, key);
         if (clicked < 0)
@@ -42,15 +41,12 @@ public sealed class Selection
             var step = clicked >= start ? 1 : -1;
             for (var i = start; ; i += step)
             {
-                if (canSelect(visible[i]) && !TryAdd(visible[i]))
+                if ((i == clicked || inRange(visible[i])) && !TryAdd(visible[i]))
                     return false;
                 if (i == clicked)
                     return true;
             }
         }
-
-        if (!canSelect(key))
-            return true;
 
         if (ctrl)
         {
@@ -64,9 +60,8 @@ public sealed class Selection
         return wasOnlySelection || TryAdd(key);
     }
 
-    /// <summary>Drops selected rows that are no longer shown or can no longer be selected.</summary>
-    public void Prune(IEnumerable<string> visible, Func<string, bool> canSelect) =>
-        selected.IntersectWith(visible.Where(canSelect).ToHashSet());
+    /// <summary>Drops selected rows that are no longer shown.</summary>
+    public void Prune(IEnumerable<string> visible) => selected.IntersectWith(visible);
 
     private bool TryAdd(string key)
     {

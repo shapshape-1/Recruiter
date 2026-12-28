@@ -22,4 +22,6 @@ public sealed record Prospect(
 {
     /// <summary>Identifies the player in the contact history and in /tell.</summary>
     public string Key => $"{Name}@{World}";
+
+    public string KindText => Kind.HasFlag(ProspectKind.NewAdventurer) ? "New" : "Returner";
 }

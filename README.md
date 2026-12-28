@@ -13,12 +13,15 @@ The GitHub repository must be public, or Dalamud cannot download from it.
 
 ## Use
 
-1. Type `/recruit`, then press **Recruit**. If nothing comes back, search in the game's Player Search window and press **Import**.
-2. Green rows have not been contacted. Red rows have. Amber means a message was tried but the game did not show it going out.
-3. Click a player, Shift+click for a range, or Ctrl+click to add and remove. The limit is 10.
-4. Pick one of the two messages, edit it if you like, and press **Message selected**. Messages go out one every 4 seconds, and **Stop** cancels the rest.
+1. Type `/recruit`, then press **Find players**. If nothing comes back, search in the game's Player Search window and press **Import**.
+2. Green rows have not been contacted. Red rows have, and blue rows were invited to your Free Company. Amber means a message was tried but the game did not show it going out. This updates by itself, and right-click changes it by hand.
+3. Click a column title to sort. Click a player, Shift+click for a range, or Ctrl+click to add and remove. The limit is 10.
+4. Pick one of the two messages, edit it if you like, and press **Message selected**. Messages go out one every 4 seconds, and anyone already contacted is skipped.
+5. When a player says yes, select only them and press **Recruit**. It finds them in Player Search, sends the Free Company invite, then sends a message explaining how to accept. Press it again to send a new invite if theirs expired.
 
-Contacted players cannot be selected again. Right-click a row to change its mark.
+**Hide players already in a Free Company** and **My home world only** are switched on every time the window opens.
+
+The Recruit button needs a Free Company rank that can invite, a player on your home world who is online, and the English game client.
 
 ## Risk
 
@@ -27,3 +30,7 @@ Square Enix does not allow third-party tools, and unwanted tells can be reported
 ## Publish an update
 
 Raise `<Version>` in `Recruiter/Recruiter.csproj` and push to `main`. GitHub Actions builds it and publishes the release.
+
+## Credits
+
+The way to reach the game's invite menu was learned from [FCCommands](https://github.com/Solterax/FCCommands) by Solterax.
