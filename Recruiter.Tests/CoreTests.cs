@@ -76,7 +76,7 @@ public class ProspectSortTests
     {
         Prospect[] players = [Player("b B", "WHM"), Player("C C", "ACN"), Player("A A", "WHM")];
         string Names(ProspectColumn column, bool descending) =>
-            string.Join(",", ProspectSort.Sort(players, column, descending, p => p.Name == "C C" ? "Yes" : "No").Select(p => p.Name));
+            string.Join(",", ProspectSort.Sort(players, column, descending, p => p.Name == "C C" ? "Yes" : "No", _ => "").Select(p => p.Name));
 
         Assert.Equal("A A,b B,C C", Names(ProspectColumn.Name, false));
         Assert.Equal("C C,A A,b B", Names(ProspectColumn.Job, false));
@@ -175,4 +175,85 @@ public class DefaultScriptsTests
     [Fact]
     public void Defaults_can_be_sent() => Assert.All(DefaultScripts.Create(), s =>
         Assert.True(TellBuilder.TryBuild(s.Text, "Abcdefghijklmno Pqrst", "Behemothxxxx", out _, out _)));
+}
+
+public class ReplyTests
+{
+    private static readonly DateTime Now = DateTime.UnixEpoch;
+
+    private static ContactHistory Contacted(params string[] keys)
+    {
+        var history = new ContactHistory([]);
+        foreach (var key in keys)
+            history.Record(key, ContactStatus.Unconfirmed, "hi", Now, "Initiate");
+        return history;
+    }
+
+    [Theory]
+    [InlineData("yes please!", ReplyTone.Yes)]
+    [InlineData("Sure, I'd love to", ReplyTone.Yes)]
+    [InlineData("I don't have an FC, sure", ReplyTone.Yes)]
+    [InlineData("why not", ReplyTone.Yes)]
+    [InlineData("No thanks, I'm good", ReplyTone.No)]
+    [InlineData("yeah I'm already in one, sorry", ReplyTone.No)]
+    [InlineData("sure, what do you guys do?", ReplyTone.Question)]
+    [InlineData("know any good dungeons", ReplyTone.Unclear)]
+    [InlineData("hello", ReplyTone.Unclear)]
+    public void Guesses_the_tone(string reply, ReplyTone expected) => Assert.Equal(expected, ReplyToneGuess.Guess(reply));
+
+    [Fact]
+    public void Replies_show_first_even_when_filtered_or_not_searched()
+    {
+        var history = Contacted("Zed Z@Odin", "Gone G@Odin", "Quiet Q@Odin");
+        history.RecordReply("Zed Z@Odin", "yes", Now);
+        history.RecordReply("Gone G@Odin", "hm", Now);
+        history.MarkAnswered("Gone G@Odin");
+        Prospect[] results = [Prospect.FromKey("Zed Z@Odin"), Prospect.FromKey("Quiet Q@Odin"), Prospect.FromKey("Ann A@Odin")];
+
+        string Shown(DateTime at)
+        {
+            var list = ProspectList.Build(results, p => p.Name.StartsWith('A'), history, at);
+            var sorted = ProspectSort.Sort(list, ProspectColumn.Name, false, _ => "", _ => "");
+            return string.Join(",", ProspectList.WaitingFirst(sorted, history).Select(p => p.Name));
+        }
+
+        Assert.Equal("Zed Z,Ann A,Gone G", Shown(Now));
+        Assert.Equal("Zed Z,Ann A", Shown(Now.AddDays(2)));
+    }
+
+    [Fact]
+    public void A_reply_survives_the_next_message_and_confirms_the_first()
+    {
+        var history = Contacted("A B@Odin");
+        history.RecordReply("A B@Odin", "tell me more", Now);
+        Assert.Equal(ContactStatus.Contacted, history.Find("A B@Odin")!.Status);
+        history.Record("A B@Odin", ContactStatus.Contacted, "info", Now, "FC Info");
+        Assert.Equal("tell me more", history.Find("A B@Odin")!.LastReply);
+    }
+
+    [Fact]
+    public void Chat_keeps_both_sides_and_only_the_latest_lines()
+    {
+        var history = Contacted("A B@Odin");
+        for (var i = 0; i < ContactHistory.MaxChatLines; i++)
+            history.RecordReply("A B@Odin", $"r{i}", Now);
+        history.RecordSent("A B@Odin", "answer", Now);
+
+        var chat = history.Find("A B@Odin")!.Chat;
+        Assert.Equal(ContactHistory.MaxChatLines, chat.Count);
+        Assert.Equal("r1", chat[0].Text);
+        Assert.Equal(("answer", false), (chat[^1].Text, chat[^1].FromThem));
+        Assert.False(history.IsWaiting("A B@Odin"));
+    }
+
+    [Fact]
+    public void Matches_only_known_players()
+    {
+        var history = Contacted("A B@Odin", "C D@Odin", "C D@Shiva");
+        Assert.Equal("A B@Odin", history.Match("A B", "Odin", ""));
+        Assert.Null(history.Match("A B", "Shiva", "A B"));
+        Assert.Equal("A B@Odin", history.Match(null, null, "*A B"));
+        Assert.Null(history.Match(null, null, "C D"));
+        Assert.Null(history.Match(null, null, "Some Stranger"));
+    }
 }

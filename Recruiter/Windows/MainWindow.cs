@@ -17,6 +17,8 @@ public sealed class MainWindow : Window
     private static readonly Vector4 Red = new(0.95f, 0.35f, 0.35f, 1f);
     private static readonly Vector4 Amber = new(0.95f, 0.70f, 0.25f, 1f);
     private static readonly Vector4 Blue = new(0.40f, 0.70f, 1f, 1f);
+    private static readonly Vector4 Gold = new(1f, 0.85f, 0.30f, 1f);
+    private const int ReplyPreviewLength = 45;
 
     private readonly Configuration config;
     private readonly ContactHistory history;
@@ -32,6 +34,7 @@ public sealed class MainWindow : Window
     private int selectTab = -1;
     private bool limitHit;
     private bool saveNeeded;
+    private (string Key, DateTime Utc) shownChat;
 
     public MainWindow(Configuration config, ContactHistory history, PlayerSearch search, MessageSender sender,
         CompanyInviter inviter)
@@ -44,7 +47,7 @@ public sealed class MainWindow : Window
         this.inviter = inviter;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(620, 560),
+            MinimumSize = new Vector2(620, 600),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue),
         };
     }
@@ -65,16 +68,26 @@ public sealed class MainWindow : Window
         DrawSearchBar();
         ImGui.Separator();
 
-        var visible = ProspectSort.Sort(search.Results.Where(IsVisible), sortColumn, sortDescending, p => Describe(p).Label);
+        var players = ProspectList.Build(search.Results, IsVisible, history, DateTime.UtcNow);
+        var sorted = ProspectSort.Sort(players, sortColumn, sortDescending,
+            p => Describe(p).Label, p => history.Find(p.Key)?.LastReply ?? string.Empty);
+        var visible = ProspectList.WaitingFirst(sorted, history);
         var keys = visible.Select(p => p.Key).ToList();
         selection.Prune(keys);
 
+        var chosen = selection.Count == 1 ? visible.Find(p => selection.Contains(p.Key)) : null;
+        var chat = chosen == null ? null : history.Find(chosen.Key)?.Chat;
+        if (chat?.Count == 0)
+            chat = null;
         var frame = ImGui.GetFrameHeightWithSpacing();
         var line = ImGui.GetTextLineHeightWithSpacing();
         var buttonRows = (config.Messages.Count + ButtonsPerRow()) / ButtonsPerRow();
         var footerHeight = (buttonRows * (ScriptButtonHeight + ImGui.GetStyle().ItemSpacing.Y)) + (frame * 2)
+                           + (chat == null ? 0 : ChatHeight + ImGui.GetStyle().ItemSpacing.Y)
                            + (editorOpen ? (frame * 4) + (line * 6) : 0);
         DrawTable(visible, keys, footerHeight);
+        if (chosen != null && chat != null)
+            DrawChat(chosen, chat);
         DrawFooter(visible);
     }
 
@@ -121,6 +134,13 @@ public sealed class MainWindow : Window
         ImGui.SameLine();
         ImGui.TextUnformatted(search.Status);
 
+        var waiting = history.WaitingCount;
+        if (waiting > 0)
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(Gold, waiting == 1 ? "1 reply to answer" : $"{waiting} replies to answer");
+        }
+
         var hideContacted = config.HideContacted;
         if (ImGui.Checkbox("Hide contacted", ref hideContacted))
         {
@@ -139,7 +159,7 @@ public sealed class MainWindow : Window
         // Fixed fit without Resizable keeps every column exactly as wide as its longest text.
         const ImGuiTableFlags flags = ImGuiTableFlags.ScrollY | ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInner
                                       | ImGuiTableFlags.Sortable | ImGuiTableFlags.SizingFixedFit;
-        using var table = ImRaii.Table("prospects", 8, flags, new Vector2(0, -footerHeight));
+        using var table = ImRaii.Table("prospectsWithReplies", 9, flags, new Vector2(0, -footerHeight));
         if (!table)
             return;
 
@@ -148,6 +168,7 @@ public sealed class MainWindow : Window
         ImGui.TableSetupColumn("#", ImGuiTableColumnFlags.NoSort);
         ImGui.TableSetupColumn("Reached out");
         ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.DefaultSort);
+        ImGui.TableSetupColumn("Reply");
         ImGui.TableSetupColumn("Type");
         ImGui.TableSetupColumn("World");
         ImGui.TableSetupColumn("Job");
@@ -164,7 +185,7 @@ public sealed class MainWindow : Window
             var (label, color) = Describe(player);
 
             ImGui.TableNextRow();
-            ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(color with { W = 0.18f }));
+            ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(record?.Waiting == true ? Gold with { W = 0.30f } : color with { W = 0.18f }));
 
             ImGui.TableNextColumn();
             if (ImGui.Selectable($"{i + 1}", selection.Contains(player.Key), ImGuiSelectableFlags.SpanAllColumns))
@@ -174,13 +195,15 @@ public sealed class MainWindow : Window
             }
 
             if (record != null && ImGui.IsItemHovered())
-                ImGui.SetTooltip(DescribeContact(record));
+                DrawContactTooltip(record);
             DrawRowMenu(player, record);
 
             ImGui.TableNextColumn();
             ImGui.TextColored(color, label);
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(player.Name);
+            ImGui.TableNextColumn();
+            DrawReply(record);
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(player.KindText);
             ImGui.TableNextColumn();
@@ -202,6 +225,35 @@ public sealed class MainWindow : Window
         sortColumn = (ProspectColumn)specs.Specs.ColumnIndex;
         sortDescending = specs.Specs.SortDirection == ImGuiSortDirection.Descending;
         specs.SpecsDirty = false;
+    }
+
+    private static void DrawReply(ContactRecord? record)
+    {
+        if (record == null || record.LastReply.Length == 0)
+            return;
+
+        var reply = record.LastReply;
+        var preview = reply.Length > ReplyPreviewLength ? $"{reply[..ReplyPreviewLength]}..." : reply;
+        var (hint, color) = ReplyToneGuess.Guess(reply) switch
+        {
+            ReplyTone.Yes => ("[Yes?] ", Green),
+            ReplyTone.No => ("[No?] ", Red),
+            ReplyTone.Question => ("[Question] ", Blue),
+            _ => (string.Empty, Gold),
+        };
+        if (record.Waiting)
+            ImGui.TextColored(color, hint + preview);
+        else
+            ImGui.TextDisabled(preview);
+    }
+
+    private static void DrawContactTooltip(ContactRecord record)
+    {
+        using var tooltip = ImRaii.Tooltip();
+        using var wrap = ImRaii.TextWrapPos(400 * ImGuiHelpers.GlobalScale);
+        ImGui.TextUnformatted(DescribeContact(record));
+        if (record.LastReply.Length > 0)
+            ImGui.TextUnformatted($"\nReplied {record.LastReplyUtc?.ToLocalTime():g}:\n{record.LastReply}");
     }
 
     private static string DescribeContact(ContactRecord record)
@@ -227,11 +279,40 @@ public sealed class MainWindow : Window
             config.Save();
         }
 
+        if (record?.Waiting == true && ImGui.MenuItem("Mark reply as answered"))
+        {
+            history.MarkAnswered(player.Key);
+            config.Save();
+        }
+
         if (record != null && ImGui.MenuItem("Mark as not contacted"))
         {
             history.Forget(player.Key);
             config.Save();
         }
+    }
+
+    private static float ChatHeight => ImGui.GetTextLineHeightWithSpacing() * 7;
+
+    /// <summary>The tells to and from the one selected player.</summary>
+    private void DrawChat(Prospect player, List<ChatLine> chat)
+    {
+        using var child = ImRaii.Child("chat", new Vector2(0, ChatHeight), true);
+        if (!child)
+            return;
+
+        using var wrap = ImRaii.TextWrapPos(0f);
+        foreach (var line in chat)
+        {
+            using var color = ImRaii.PushColor(ImGuiCol.Text, line.FromThem ? Gold : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
+            ImGui.TextUnformatted($"[{line.Utc.ToLocalTime():t}] {(line.FromThem ? player.Name : "You")}: {line.Text}");
+        }
+
+        // Jump to the newest line when another player is selected or a new tell arrives.
+        var newest = (player.Key, chat[^1].Utc);
+        if (newest != shownChat)
+            ImGui.SetScrollHereY(1f);
+        shownChat = newest;
     }
 
     private static float ScriptButtonHeight => ImGui.GetFrameHeight() * 1.4f;

@@ -9,6 +9,7 @@ public enum ProspectColumn
     Number,
     Status,
     Name,
+    Reply,
     Kind,
     World,
     Job,
@@ -20,11 +21,13 @@ public static class ProspectSort
 {
     /// <summary>Sorts alphabetically by the text shown in a column, then by name.</summary>
     public static List<Prospect> Sort(
-        IEnumerable<Prospect> players, ProspectColumn column, bool descending, Func<Prospect, string> statusText)
+        IEnumerable<Prospect> players, ProspectColumn column, bool descending, Func<Prospect, string> statusText,
+        Func<Prospect, string> replyText)
     {
         Func<Prospect, string> text = column switch
         {
             ProspectColumn.Status => statusText,
+            ProspectColumn.Reply => replyText,
             ProspectColumn.Kind => p => p.KindText,
             ProspectColumn.World => p => p.World,
             ProspectColumn.Job => p => p.Job,

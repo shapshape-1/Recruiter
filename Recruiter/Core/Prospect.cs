@@ -23,5 +23,18 @@ public sealed record Prospect(
     /// <summary>Identifies the player in the contact history and in /tell.</summary>
     public string Key => $"{Name}@{World}";
 
-    public string KindText => Kind.HasFlag(ProspectKind.NewAdventurer) ? "New" : "Returner";
+    public string KindText => Kind switch
+    {
+        ProspectKind.None => string.Empty,
+        ProspectKind.Returner => "Returner",
+        _ => "New",
+    };
+
+    /// <summary>A player known only from the contact history, not from the current search.</summary>
+    public static Prospect FromKey(string key)
+    {
+        var parts = key.Split('@', 2);
+        return new Prospect(parts[0], parts.Length > 1 ? parts[1] : string.Empty, ProspectKind.None,
+            string.Empty, string.Empty, string.Empty, false);
+    }
 }

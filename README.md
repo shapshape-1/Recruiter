@@ -19,6 +19,8 @@ The GitHub repository must be public, or Dalamud cannot download from it.
 4. Press a script button to send it to the selected players. **Initiate** skips anyone already contacted. Messages go out one every 4 seconds.
 5. When a player says yes, select only them and press **Recruit**. It finds them in Player Search, sends the Free Company invite, then sends a message explaining how to accept. Press it again to send a new invite if theirs expired.
 
+When someone you contacted sends you a tell, they move to the top in gold with their reply showing, whatever the filters say. Any tell you send them, by button or by hand, counts as an answer. The Yes, No and Question labels are guesses from common English words. Select one player to read your conversation with them. The latest 30 tells with each contacted player are saved, on your computer only.
+
 Open **Edit scripts** to change a script, rename its button, delete it, or add as many more as you want.
 
 **Hide players already in a Free Company** and **My home world only** are switched on every time the window opens.

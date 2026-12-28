@@ -28,6 +28,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly PlayerSearch search = new();
     private readonly MessageSender sender;
     private readonly CompanyInviter inviter;
+    private readonly ReplyInbox inbox;
     private readonly MainWindow mainWindow;
 
     public Plugin()
@@ -36,6 +37,7 @@ public sealed class Plugin : IDalamudPlugin
         var history = new ContactHistory(config.Contacts);
         sender = new MessageSender(config, history);
         inviter = new CompanyInviter(config, history, sender);
+        inbox = new ReplyInbox(config, history);
         mainWindow = new MainWindow(config, history, search, sender, inviter);
         windows.AddWindow(mainWindow);
 
@@ -48,12 +50,16 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenMainUi += mainWindow.Toggle;
         Framework.Update += OnUpdate;
         Chat.ChatMessage += sender.OnChatMessage;
+        Chat.ChatMessage += inbox.OnChatMessage;
+        inbox.ReplyReceived += OnReply;
         ClientState.Logout += OnLogout;
     }
 
     public void Dispose()
     {
         ClientState.Logout -= OnLogout;
+        inbox.ReplyReceived -= OnReply;
+        Chat.ChatMessage -= inbox.OnChatMessage;
         Chat.ChatMessage -= sender.OnChatMessage;
         Framework.Update -= OnUpdate;
         PluginInterface.UiBuilder.OpenMainUi -= mainWindow.Toggle;
@@ -67,6 +73,12 @@ public sealed class Plugin : IDalamudPlugin
         search.Update();
         inviter.Update();
         sender.Update();
+    }
+
+    private void OnReply(string name)
+    {
+        if (!mainWindow.IsOpen)
+            Chat.Print($"{name} replied. Type {CommandName} to answer.", "Recruiter");
     }
 
     private void OnLogout(int type, int code)
