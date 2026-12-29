@@ -58,15 +58,6 @@ public static class Workflow
         return fits && next != Recruit ? next : NeedsAnswer;
     }
 
-    /// <summary>The step to point at: the current one, or while waiting for them, the one that normally follows.</summary>
-    public static int UpNext(ContactRecord? record, IReadOnlyList<MessageTemplate> scripts, IEnumerable<QuickAnswer> answers)
-    {
-        var current = Current(record, scripts, answers);
-        if (current == AwaitingReply)
-            return Next(record!, scripts);
-        return record is { Status: ContactStatus.Invited, DoNotContact: false } ? Welcome : current;
-    }
-
     /// <summary>The first step after what they already got.</summary>
     public static int Next(ContactRecord record, IReadOnlyList<MessageTemplate> scripts)
     {
@@ -79,14 +70,10 @@ public static class Workflow
     public static bool WasSent(ContactRecord record, MessageTemplate script) =>
         script.Id.Length > 0 && record.SentIds.Contains(script.Id);
 
-    /// <summary>The version the user picked, or else the one sent least so far, so that each gets a fair test.</summary>
-    public static MessageTemplate? Pick(
-        IEnumerable<MessageTemplate> scripts, int step, Scoreboard board, IReadOnlySet<string> picked)
-    {
-        var versions = Versions(scripts, step).Where(s => s.Text.Length > 0).ToList();
-        return versions.Find(s => picked.Contains(s.Id))
-               ?? versions.MinBy(s => board.Scripts.TryGetValue(s.Title, out var stats) ? stats.Sent : 0);
-    }
+    /// <summary>The version sent least so far, so that each gets a fair test.</summary>
+    public static MessageTemplate? Pick(IEnumerable<MessageTemplate> scripts, int step, Scoreboard board) =>
+        Versions(scripts, step).Where(s => s.Text.Length > 0)
+            .MinBy(s => board.Scripts.TryGetValue(s.Title, out var stats) ? stats.Sent : 0);
 
     /// <summary>Moves a script to a place in the workflow, along with the other versions of its message.</summary>
     /// <param name="position">The step number to take over. Anything past the last step means the end.</param>

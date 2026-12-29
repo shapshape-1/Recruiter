@@ -35,10 +35,17 @@ public sealed class MainWindow : Window
     // The player whose reply box has the cursor.
     private string? typingTo;
     private bool focusBox;
+
+    // Stays listed while selected, or typing to a new player would hide them after the first tell.
+    private string? typedTo;
+
+    // The selected players on this tab, for the right-click menu.
+    private List<Prospect> selectedPlayers = [];
     private ProspectColumn sortColumn = ProspectColumn.Score;
     private bool sortDescending = true;
     private float shownProgress;
     private Prospect? following;
+    private bool hideContacted;
     private bool hideInCompany;
     private bool homeWorldOnly;
     private (string Key, DateTime Utc) shownChat;
@@ -57,7 +64,6 @@ public sealed class MainWindow : Window
         this.workflow = workflow;
         workflow.Sent += players => Follow(players.Count == 1 ? players[0] : null);
         workflow.Skipped += () => Follow(null);
-        workflow.MoveOn += () => Follow(null);
         nextUp.Messaged += Follow;
         this.toolsWindow = toolsWindow;
         SizeConstraints = new WindowSizeConstraints
@@ -73,10 +79,10 @@ public sealed class MainWindow : Window
 
     private static string HomeWorld => Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText() ?? string.Empty;
 
-    // These two start switched on every time the window opens, so they are not saved.
+    // These start switched on every time the window opens, so they are not saved.
     public override void OnOpen()
     {
-        hideInCompany = homeWorldOnly = true;
+        hideContacted = hideInCompany = homeWorldOnly = true;
         if (history.WaitingCount > 0)
             openTab = true;
     }
@@ -129,11 +135,11 @@ public sealed class MainWindow : Window
         nextUp.Focus = chosen?.Key;
         nextUp.Draw();
         ImGui.Separator();
-        // Stay with the player who was just messaged, so their next step shows, until someone needs an answer.
+        // Stay with the player who was just messaged, so the conversation stays open, until someone needs an answer.
         var shown = following != null && nextUp.Player is { } next && history.IsWaiting(next.Key) ? next : following ?? nextUp.Player;
         var player = chosen ?? (selection.Count == 0 ? shown : null);
-        workflow.Draw(player, visible.FindAll(p => selection.Contains(p.Key)));
-        ImGui.Separator();
+        selectedPlayers = visible.FindAll(p => selection.Contains(p.Key));
+        workflow.Draw(player, talking ? null : selectedPlayers);
 
         // While talking, the conversation shows without selecting anyone.
         var reading = talking ? player : chosen;
@@ -196,7 +202,7 @@ public sealed class MainWindow : Window
     private bool IsNew(string key) => !history.WasContacted(key);
 
     private bool IsVisible(Prospect p) =>
-        !(config.HideContacted && history.WasContacted(p.Key))
+        !(hideContacted && history.WasContacted(p.Key) && !(p.Key == typedTo && playerSelection.Contains(p.Key)))
         && !(hideInCompany && p.CompanyTag.Length > 0)
         && !(homeWorldOnly && p.World != HomeWorld);
 
@@ -286,13 +292,7 @@ public sealed class MainWindow : Window
             return;
         }
 
-        var hideContacted = config.HideContacted;
-        if (ImGui.Checkbox("Hide contacted", ref hideContacted))
-        {
-            config.HideContacted = hideContacted;
-            config.Save();
-        }
-
+        ImGui.Checkbox("Hide contacted", ref hideContacted);
         ImGui.SameLine();
         ImGui.Checkbox("Hide players already in a Free Company", ref hideInCompany);
         ImGui.SameLine();
@@ -461,7 +461,7 @@ public sealed class MainWindow : Window
         ImGui.Separator();
         if (workflow.DrawReplyItem(player))
             ShowPlayer(player.Key);
-        workflow.DrawPlayerItems(player);
+        workflow.DrawPlayerItems(player, selection.Count > 1 && selection.Contains(player.Key) ? selectedPlayers : [player]);
         ImGui.Separator();
         if (record != null && history.IsTalking(player.Key, DateTime.UtcNow) && ImGui.MenuItem("Done talking"))
         {
@@ -538,10 +538,21 @@ public sealed class MainWindow : Window
         using var edit = ImRaii.Menu("Edit messages");
         if (!edit)
             return;
+        foreach (var script in config.Messages)
+        {
+            if (ImGui.MenuItem($"{script.Title}###edit{script.Id}"))
+                workflow.Edit(script.Id);
+        }
+
+        if (ImGui.MenuItem("+ New message"))
+            workflow.Add();
+        ImGui.Separator();
         if (ImGui.MenuItem("Invite message"))
             workflow.Edit(SpecialScripts.Recruit);
         if (ImGui.MenuItem(SpecialScripts.HowToAccept))
             workflow.Edit(SpecialScripts.HowToAccept);
+        if (ImGui.MenuItem(SpecialScripts.FollowUp))
+            workflow.Edit(SpecialScripts.FollowUp);
         if (ImGui.MenuItem("Welcome message"))
             workflow.Edit(SpecialScripts.Welcome);
     }
@@ -599,7 +610,11 @@ public sealed class MainWindow : Window
             return;
         inviter.ClearStatus();
         if (sender.SendTyped(player, text))
+        {
             typed.Remove(player.Key);
+            typedTo = player.Key;
+        }
+
         selection.SelectOnly(player.Key);
         focusBox = true;
     }
@@ -629,6 +644,6 @@ public sealed class MainWindow : Window
         else if (sender.Status.Length > 0)
             ImGui.TextUnformatted(sender.Status);
         else
-            ImGui.TextDisabled("Click, Shift+click or Ctrl+click to select players.");
+            ImGui.TextDisabled("Right-click a player to message or invite them. Shift+click or Ctrl+click to select several first.");
     }
 }

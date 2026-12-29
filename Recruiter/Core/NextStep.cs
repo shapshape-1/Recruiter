@@ -21,7 +21,7 @@ public sealed record NextStep(NextAction Action, Prospect Player, string Button,
 
 public sealed record NextStepOptions(
     IReadOnlyList<MessageTemplate> Scripts, IReadOnlyList<QuickAnswer> Answers, string FollowUpText, string WelcomeText, string HomeWorld,
-    Scoreboard Board, IReadOnlySet<string> Picked);
+    Scoreboard Board);
 
 public static class NextUp
 {
@@ -60,7 +60,7 @@ public static class NextUp
         }
 
         var first = Workflow.Current(null, options.Scripts, options.Answers);
-        if (Workflow.Pick(options.Scripts, first, options.Board, options.Picked) is { } opening)
+        if (Workflow.Pick(options.Scripts, first, options.Board) is { } opening)
         {
             foreach (var player in ranked.Where(p => !history.WasContacted(p.Key)))
             {
@@ -92,7 +92,7 @@ public static class NextUp
 
         // The next step only when it fits what they said. Anything else gets an answer of its own.
         var place = Workflow.Current(record, options.Scripts, options.Answers);
-        if (Workflow.Pick(options.Scripts, place, options.Board, options.Picked) is { } script)
+        if (Workflow.Pick(options.Scripts, place, options.Board) is { } script)
             return new NextStep(NextAction.Send, player, $"{script.Title}: {player.Name}", said, script);
 
         if (record.Draft.Trim().Length > 0)

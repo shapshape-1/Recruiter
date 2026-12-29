@@ -18,7 +18,6 @@ public sealed class Configuration : IPluginConfiguration
     [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public List<MessageTemplate> Messages { get; set; } = DefaultScripts.Create();
 
-    public bool HideContacted { get; set; }
     public bool ReplyGlow { get; set; } = true;
 
     /// <summary>Sent right after a Free Company invite.</summary>

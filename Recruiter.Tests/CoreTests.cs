@@ -328,7 +328,7 @@ public class WorkflowTests
     private static readonly DateTime Now = new(2026, 1, 10, 12, 0, 0, DateTimeKind.Utc);
     private readonly Scoreboard board = new();
     private readonly ContactHistory history;
-    private readonly NextStepOptions options = new(DefaultScripts.Create(), QuickAnswer.Defaults(), "nudge", "welcome", "Odin", new Scoreboard(), new System.Collections.Generic.HashSet<string>());
+    private readonly NextStepOptions options = new(DefaultScripts.Create(), QuickAnswer.Defaults(), "nudge", "welcome", "Odin", new Scoreboard());
 
     public WorkflowTests()
     {
@@ -530,7 +530,6 @@ public class WorkflowTests
         Assert.Equal(Workflow.AwaitingReply, Current());
 
         // One version of step 1 is enough: the other one is not next.
-        Assert.Equal(2, Workflow.UpNext(history.Find("A A@Odin"), scripts, options.Answers));
         Reply("tell me more");
         Assert.Equal(2, Current());
         Sent("More Info");
@@ -548,7 +547,6 @@ public class WorkflowTests
         Assert.Equal(Workflow.Recruit, Current());
         history.Record("A A@Odin", ContactStatus.Invited, "", Now);
         Assert.Equal(Workflow.Finished, Current());
-        Assert.Equal(Workflow.Welcome, Workflow.UpNext(history.Find("A A@Odin"), scripts, options.Answers));
         history.Record("B B@Odin", ContactStatus.Contacted, "", Now);
         Assert.Equal(2, Workflow.Next(history.Find("B B@Odin")!, scripts));
     }
@@ -580,16 +578,15 @@ public class WorkflowTests
     }
 
     [Fact]
-    public void Versions_take_turns_unless_one_is_picked()
+    public void Versions_take_turns()
     {
         var scripts = DefaultScripts.Create();
         scripts.ForEach(x => x.Id = x.Title);
-        var picked = new System.Collections.Generic.HashSet<string>();
-        string Pick() => Workflow.Pick(scripts, 1, board, picked)!.Title;
+        string Pick() => Workflow.Pick(scripts, 1, board)!.Title;
         Assert.Equal("Message 1", Pick());
         board.CountSent("Message 1", 1);
         Assert.Equal("Message 2", Pick());
-        picked.Add("Message 1");
+        board.CountSent("Message 2", 2);
         Assert.Equal("Message 1", Pick());
     }
 

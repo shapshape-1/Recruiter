@@ -20,7 +20,6 @@ public sealed class NextUpPanel(
     private static readonly TimeSpan ClickGuard = TimeSpan.FromSeconds(0.8);
 
     private readonly HashSet<string> skipped = [];
-    private readonly HashSet<string> picked = [];
     private NextStep? step;
     private DateTime nextRefresh;
     private DateTime changed;
@@ -48,20 +47,10 @@ public sealed class NextUpPanel(
 
     public bool IsBusy => search.IsRunning || sender.IsSending || inviter.IsRunning;
 
-    public MessageTemplate? PickFor(int workflowStep) => Workflow.Pick(config.Messages, workflowStep, config.Scoreboard, picked);
-
-    /// <summary>Uses one version of a message for the next send only.</summary>
-    public void PickVersion(MessageTemplate version)
-    {
-        picked.ExceptWith(Workflow.Versions(config.Messages, version.Step).Select(v => v.Id));
-        picked.Add(version.Id);
-        nextRefresh = DateTime.MinValue;
-    }
+    public MessageTemplate? PickFor(int workflowStep) => Workflow.Pick(config.Messages, workflowStep, config.Scoreboard);
 
     /// <summary>Raised with the player who was just messaged or invited.</summary>
     public event Action<Prospect>? Messaged;
-
-    public void ClearPicks() => picked.Clear();
 
     private static float ButtonHeight => ImGui.GetFrameHeight() * 1.5f;
 
@@ -126,7 +115,7 @@ public sealed class NextUpPanel(
     {
         var options = new NextStepOptions(config.Messages, config.Answers, config.FollowUpText, config.WelcomeText,
             Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText() ?? string.Empty,
-            config.Scoreboard, picked);
+            config.Scoreboard);
         var players = ProspectList.Build(search.Results, _ => true, history, now).FindAll(p => history.IsTalking(p.Key, now) == Talking);
         return (Focus == null ? null : NextUp.Decide(players.FindAll(p => p.Key == Focus), history, options, skipped, now))
                ?? NextUp.Decide(players, history, options, skipped, now);
@@ -161,10 +150,7 @@ public sealed class NextUpPanel(
 
                 // Not sent, for example because the text is too long: the status line says why.
                 if (sender.IsSending)
-                {
-                    picked.Clear();
                     Messaged?.Invoke(current.Player);
-                }
                 else
                     ReadRequested?.Invoke(current.Player.Key);
                 break;
