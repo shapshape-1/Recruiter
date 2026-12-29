@@ -803,4 +803,23 @@ public class WorkflowTests
         Assert.Equal(["C"], record.SentIds);
         Assert.Equal(4, Workflow.Next(record, scripts));
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(12)]
+    public void Search_progress_only_goes_up_and_ends_full(int fullSearches)
+    {
+        var plan = new SearchPlan();
+        var last = 0.0;
+        for (var i = 0; plan.Current != null; i++)
+        {
+            var promised = plan.Progress + plan.CurrentShare;
+            plan.Complete(i < fullSearches ? SearchPlan.GameLimit : 5);
+            Assert.True(plan.Progress > last && plan.Progress >= promised - 1e-9);
+            last = plan.Progress;
+        }
+
+        Assert.Equal(1, last, 6);
+    }
 }

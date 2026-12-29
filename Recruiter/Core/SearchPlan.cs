@@ -40,33 +40,43 @@ public sealed class SearchPlan
     /// <summary>Keeps a very busy world from searching forever.</summary>
     public const int MaxSearches = 40;
 
-    private readonly Stack<SearchStep> remaining = new();
+    private readonly Stack<(SearchStep Step, double Share)> remaining = new();
     private int done;
 
     public SearchPlan()
     {
-        remaining.Push(new SearchStep(ProspectKind.Returner, 1, MaxLevel));
-        remaining.Push(new SearchStep(ProspectKind.NewAdventurer, 1, MaxLevel));
+        remaining.Push((new SearchStep(ProspectKind.Returner, 1, MaxLevel), 0.5));
+        remaining.Push((new SearchStep(ProspectKind.NewAdventurer, 1, MaxLevel), 0.5));
     }
 
     /// <summary>The search to run now, or null when finished.</summary>
-    public SearchStep? Current => done < MaxSearches && remaining.TryPeek(out var step) ? step : null;
+    public SearchStep? Current => done < MaxSearches && remaining.TryPeek(out var next) ? next.Step : null;
 
     /// <summary>True when some players were probably left out.</summary>
     public bool Incomplete { get; private set; }
 
+    /// <summary>
+    /// How much is done, from 0 to 1. Each search owns a share, and a full one passes two thirds of it on to the
+    /// two that replace it, so this never goes back.
+    /// </summary>
+    public double Progress { get; private set; }
+
+    /// <summary>The part of the progress that the current search is sure to add, even if it has to be split.</summary>
+    public double CurrentShare => Current != null ? remaining.Peek().Share / 3 : 0;
+
     /// <param name="returned">How many players the game returned.</param>
     public void Complete(int returned)
     {
-        var step = remaining.Pop();
+        var (step, share) = remaining.Pop();
         done++;
 
         if (returned >= GameLimit)
         {
             if (step.Split() is { } halves)
             {
-                remaining.Push(halves.Second);
-                remaining.Push(halves.First);
+                share /= 3;
+                remaining.Push((halves.Second, share));
+                remaining.Push((halves.First, share));
             }
             else
             {
@@ -74,6 +84,7 @@ public sealed class SearchPlan
             }
         }
 
+        Progress += share;
         if (done >= MaxSearches && remaining.Count > 0)
             Incomplete = true;
     }

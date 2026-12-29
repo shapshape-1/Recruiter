@@ -28,6 +28,7 @@ public sealed class MainWindow : Window
     private readonly Selection selection = new();
     private ProspectColumn sortColumn = ProspectColumn.Name;
     private bool sortDescending;
+    private float shownProgress;
     private bool hideInCompany;
     private bool homeWorldOnly;
     private (string Key, DateTime Utc) shownChat;
@@ -130,6 +131,23 @@ public sealed class MainWindow : Window
         };
     }
 
+    private void DrawSearchStatus()
+    {
+        if (!search.IsRunning)
+        {
+            shownProgress = 0;
+            ImGui.TextUnformatted(search.Status);
+            return;
+        }
+
+        // Glides to the real value instead of jumping.
+        shownProgress += (search.Progress - shownProgress) * Math.Min(1, ImGui.GetIO().DeltaTime * 4);
+        using (ImRaii.PushColor(ImGuiCol.PlotHistogram, Theme.Blue with { W = 0.6f }))
+            ImGui.ProgressBar(shownProgress, new Vector2(280 * ImGuiHelpers.GlobalScale, ImGui.GetFrameHeight()), $"{shownProgress * 100:0}%, {search.FoundCount} found so far");
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(search.Status);
+    }
+
     private void DrawSearchBar()
     {
         using (ImRaii.Disabled(IsBusy))
@@ -165,7 +183,7 @@ public sealed class MainWindow : Window
         if (ImGui.Button("Mini window"))
             miniWindow.Toggle();
         ImGui.SameLine();
-        ImGui.TextUnformatted(search.Status);
+        DrawSearchStatus();
 
         var waiting = history.WaitingCount;
         if (waiting > 0)

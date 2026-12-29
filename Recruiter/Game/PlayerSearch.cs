@@ -35,6 +35,20 @@ public sealed unsafe class PlayerSearch
     private DateTime lastGrowth;
 
     public bool IsRunning => plan != null;
+    public int FoundCount => found.Count;
+
+    /// <summary>How far the search is, from 0 to 1. Moves a little while the game is still answering.</summary>
+    public float Progress
+    {
+        get
+        {
+            if (plan == null)
+                return 0;
+            var elapsed = (DateTime.UtcNow - requestedAt) / NoResultsTime;
+            return (float)(plan.Progress + (requested ? plan.CurrentShare * Math.Min(1, elapsed) : 0));
+        }
+    }
+
     public string Status { get; private set; } = "Press Find players to search.";
     public List<Prospect> Results { get; private set; } = [];
 
