@@ -24,7 +24,17 @@ public sealed class MainWindow : Window
     private readonly NextUpPanel nextUp;
     private readonly WorkflowPanel workflow;
     private readonly ToolsWindow toolsWindow;
-    private readonly Selection selection = new();
+    private readonly Selection playerSelection = new();
+    private readonly Selection talkSelection = new();
+    private bool talking;
+    private bool? openTab;
+
+    // Text typed to each player but not sent yet, so it can never go to someone else.
+    private readonly Dictionary<string, string> typed = [];
+
+    // The player whose reply box has the cursor.
+    private string? typingTo;
+    private bool focusBox;
     private ProspectColumn sortColumn = ProspectColumn.Score;
     private bool sortDescending = true;
     private float shownProgress;
@@ -57,17 +67,26 @@ public sealed class MainWindow : Window
         };
     }
 
+    private Selection selection => talking ? talkSelection : playerSelection;
+
     private bool IsBusy => nextUp.IsBusy;
 
     private static string HomeWorld => Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText() ?? string.Empty;
 
     // These two start switched on every time the window opens, so they are not saved.
-    public override void OnOpen() => hideInCompany = homeWorldOnly = true;
+    public override void OnOpen()
+    {
+        hideInCompany = homeWorldOnly = true;
+        if (history.WaitingCount > 0)
+            openTab = true;
+    }
 
     public void ShowPlayer(string key)
     {
         IsOpen = true;
-        selection.SelectOnly(key);
+        var isTalking = history.IsTalking(key, DateTime.UtcNow);
+        openTab = isTalking;
+        (isTalking ? talkSelection : playerSelection).SelectOnly(key);
     }
 
     public override void Draw()
@@ -79,13 +98,30 @@ public sealed class MainWindow : Window
         }
 
         DrawSearchBar();
+        var now = DateTime.UtcNow;
+        var everyone = ProspectList.Build(search.Results, IsVisible, history, now);
+        var talks = everyone.FindAll(p => history.IsTalking(p.Key, now));
+        // Someone who answers or is answered while the user types changes tabs, so go along with them.
+        if (typingTo != null && history.IsTalking(typingTo, now) != talking)
+        {
+            ShowPlayer(typingTo);
+            focusBox = true;
+        }
+
+        typingTo = null;
+        DrawTabs(everyone.Count - talks.Count, talks.Count);
+        DrawFilters();
         ImGui.Separator();
 
-        var players = ProspectList.Build(search.Results, IsVisible, history, DateTime.UtcNow);
+        // Someone who just replied or was invited is on the other tab now.
+        if (following != null && history.IsTalking(following.Key, now) != talking)
+            following = null;
+
+        var players = everyone.Except(talks);
         var sorted = ProspectSort.Sort(players, sortColumn, sortDescending,
             p => Describe(p).Label, p => history.Find(p.Key)?.LastReply ?? string.Empty,
             p => ProspectScore.Of(p, HomeWorld));
-        var visible = ProspectList.Prioritize(sorted, history);
+        var visible = talking ? ProspectList.ByConversation(talks, history) : ProspectList.Prioritize(sorted, history);
         var keys = visible.Select(p => p.Key).ToList();
         selection.Prune(keys);
 
@@ -95,18 +131,61 @@ public sealed class MainWindow : Window
         ImGui.Separator();
         // Stay with the player who was just messaged, so their next step shows, until someone needs an answer.
         var shown = following != null && nextUp.Player is { } next && history.IsWaiting(next.Key) ? next : following ?? nextUp.Player;
-        workflow.Draw(chosen ?? (selection.Count == 0 ? shown : null), visible.FindAll(p => selection.Contains(p.Key)));
+        var player = chosen ?? (selection.Count == 0 ? shown : null);
+        workflow.Draw(player, visible.FindAll(p => selection.Contains(p.Key)));
         ImGui.Separator();
 
-        var chat = chosen == null ? null : history.Find(chosen.Key)?.Chat;
+        // While talking, the conversation shows without selecting anyone.
+        var reading = talking ? player : chosen;
+        var chat = reading == null ? null : history.Find(reading.Key)?.Chat;
         if (chat?.Count == 0)
             chat = null;
-        var footerHeight = ImGui.GetFrameHeightWithSpacing() + (chat == null ? 0 : ChatHeight + ImGui.GetStyle().ItemSpacing.Y);
+        var footerHeight = ImGui.GetFrameHeightWithSpacing() + (chat == null ? 0 : ChatHeight + ImGui.GetStyle().ItemSpacing.Y)
+                           + (reading == null ? 0 : ImGui.GetFrameHeightWithSpacing());
         DrawTable(visible, keys, footerHeight);
-        if (chosen != null && chat != null)
-            DrawChat(chosen, chat);
+        if (reading != null && chat != null)
+            DrawChat(reading, chat);
+        if (reading != null)
+            DrawBox(reading);
         DrawFooter();
     }
+
+    private void DrawTabs(int playerCount, int talkCount)
+    {
+        using var tabs = ImRaii.TabBar("lists");
+        if (!tabs)
+            return;
+
+        // Read once, so each request switches the tab only one time.
+        var open = openTab;
+        openTab = null;
+        var clicked = talking;
+        using (var tab = ImRaii.TabItem($"Players ({playerCount})###players", open == false ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
+        {
+            if (tab)
+                clicked = false;
+        }
+
+        var waiting = history.WaitingCount;
+        var label = waiting > 0 ? $"Talking ({talkCount}), {waiting} to answer" : $"Talking ({talkCount})";
+        var flash = Theme.Lavender with { W = TabAlpha() };
+        using (ImRaii.PushColor(ImGuiCol.Tab, flash, waiting > 0))
+        using (ImRaii.PushColor(ImGuiCol.TabHovered, flash with { W = 0.85f }, waiting > 0))
+        using (ImRaii.PushColor(ImGuiCol.TabActive, Theme.Lavender with { W = 0.5f }, waiting > 0))
+        using (var tab = ImRaii.TabItem($"{label}###talking", open == true ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
+        {
+            if (tab)
+                clicked = true;
+        }
+
+        if (clicked != talking)
+            following = null;
+        talking = nextUp.Talking = clicked;
+    }
+
+    /// <summary>Flashes the tab about once every two seconds, or keeps it lit when the glow is switched off.</summary>
+    private float TabAlpha() =>
+        config.ReplyGlow ? 0.42f + (0.3f * MathF.Sin((float)(ImGui.GetTime() * 3 % Math.Tau))) : 0.6f;
 
     private void Follow(Prospect? player)
     {
@@ -124,12 +203,16 @@ public sealed class MainWindow : Window
     private (string Label, Vector4 Color) Describe(Prospect player)
     {
         var record = history.Find(player.Key);
+        if (talking && record is { Waiting: true })
+            return ("Your turn", Theme.Lavender);
         if (record?.DoNotContact == true)
             return ("Do not contact", Theme.Red);
         if (record?.Shared == true && record.Script.Length == 0 && record.Status == ContactStatus.Contacted)
             return ("Yes (other officer)", Theme.Red);
         if (history.IsFollowUpDue(player.Key, DateTime.UtcNow))
             return ("Yes, follow up?", Theme.Amber);
+        if (talking && record is { Status: ContactStatus.Contacted })
+            return ("Their turn", ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
         return record?.Status switch
         {
             null => ("No", Theme.Green),
@@ -191,11 +274,16 @@ public sealed class MainWindow : Window
         ImGui.SameLine();
         DrawSearchStatus();
 
-        var waiting = history.WaitingCount;
-        if (waiting > 0)
+    }
+
+    private void DrawFilters()
+    {
+        if (talking)
         {
+            DrawGlowBox();
             ImGui.SameLine();
-            ImGui.TextColored(Theme.Lavender, waiting == 1 ? "1 reply to answer" : $"{waiting} replies to answer");
+            ImGui.TextDisabled("Right-click a player to invite them to your FC or welcome them.");
+            return;
         }
 
         var hideContacted = config.HideContacted;
@@ -210,6 +298,11 @@ public sealed class MainWindow : Window
         ImGui.SameLine();
         ImGui.Checkbox("My home world only", ref homeWorldOnly);
         ImGui.SameLine();
+        DrawGlowBox();
+    }
+
+    private void DrawGlowBox()
+    {
         var glow = config.ReplyGlow;
         if (ImGui.Checkbox("Glow on replies", ref glow))
         {
@@ -221,12 +314,13 @@ public sealed class MainWindow : Window
     private void DrawTable(List<Prospect> visible, List<string> keys, float footerHeight)
     {
         // Fixed fit without Resizable keeps every column exactly as wide as its longest text.
-        const ImGuiTableFlags flags = ImGuiTableFlags.ScrollY | ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInner
-                                      | ImGuiTableFlags.Sortable | ImGuiTableFlags.SizingFixedFit
-                                      | ImGuiTableFlags.NoSavedSettings; // Starts with the best Fit on top every time.
+        var flags = ImGuiTableFlags.ScrollY | ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInner | ImGuiTableFlags.SizingFixedFit
+                    | ImGuiTableFlags.NoSavedSettings; // Starts with the best Fit on top every time.
+        if (!talking)
+            flags |= ImGuiTableFlags.Sortable; // Conversations have their own order.
         // An open editor leaves less room, but never hide the list: the window scrolls instead.
         var height = Math.Max(ImGui.GetContentRegionAvail().Y - footerHeight, 140 * ImGuiHelpers.GlobalScale);
-        using var table = ImRaii.Table("prospectsByFit", 11, flags, new Vector2(0, height));
+        using var table = ImRaii.Table(talking ? "conversations" : "prospectsByFit", 11, flags, new Vector2(0, height));
         if (!table)
             return;
 
@@ -234,7 +328,7 @@ public sealed class MainWindow : Window
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableSetupColumn("#", ImGuiTableColumnFlags.NoSort);
         ImGui.TableSetupColumn("Fit", ImGuiTableColumnFlags.PreferSortDescending | ImGuiTableColumnFlags.DefaultSort);
-        ImGui.TableSetupColumn("Reached out");
+        ImGui.TableSetupColumn(talking ? "Conversation" : "Reached out");
         ImGui.TableSetupColumn("Name");
         ImGui.TableSetupColumn("Reply");
         ImGui.TableSetupColumn("Status");
@@ -363,6 +457,18 @@ public sealed class MainWindow : Window
         if (!popup)
             return;
 
+        DrawInviteItems(player, record);
+        ImGui.Separator();
+        if (workflow.DrawReplyItem(player))
+            ShowPlayer(player.Key);
+        workflow.DrawPlayerItems(player);
+        ImGui.Separator();
+        if (record != null && history.IsTalking(player.Key, DateTime.UtcNow) && ImGui.MenuItem("Done talking"))
+        {
+            history.CloseTalk(player.Key);
+            config.Save();
+        }
+
         if ((record == null || record.Status == ContactStatus.Unconfirmed) && ImGui.MenuItem("Mark as contacted"))
         {
             history.Record(player.Key, ContactStatus.Contacted, string.Empty, DateTime.UtcNow);
@@ -395,6 +501,49 @@ public sealed class MainWindow : Window
         }
     }
 
+    private void DrawInviteItems(Prospect player, ContactRecord? record)
+    {
+        var problem = IsBusy ? "wait until the current search or message is done"
+            : record?.DoNotContact == true ? "marked do not contact"
+            : record?.Status == ContactStatus.Joined ? "already joined"
+            : player.IsTrial ? "free trial players cannot join"
+            : player.World != HomeWorld ? $"they are from {player.World}"
+            : string.Empty;
+        var invite = record?.Status == ContactStatus.Invited ? "Invite to FC again" : "Invite to FC";
+        if (ImGui.MenuItem(problem.Length > 0 ? $"{invite} ({problem})" : invite, string.Empty, false, problem.Length == 0))
+        {
+            // Marks them as invited by itself, once the game has sent the invite.
+            inviter.ClearStatus();
+            inviter.Start(player);
+            Follow(player);
+        }
+
+        var invited = record?.Status is ContactStatus.Invited or ContactStatus.Joined;
+        problem = !invited ? "not invited yet"
+            : IsBusy ? "wait until the current search or message is done"
+            : record!.DoNotContact ? "marked do not contact"
+            : config.WelcomeText.Trim().Length == 0 ? "the message is empty"
+            : string.Empty;
+        var welcome = record?.SentScripts.Contains(SpecialScripts.Welcome) == true ? "Welcome in FC chat again" : "Welcome in FC chat";
+        if (ImGui.MenuItem(problem.Length > 0 ? $"{welcome} ({problem})" : welcome, string.Empty, false, problem.Length == 0))
+        {
+            // Welcoming someone means they are in, even when the game's announcement was missed.
+            history.MarkJoined(player.Key, DateTime.UtcNow);
+            config.Save();
+            inviter.ClearStatus();
+            sender.Send([player], new MessageTemplate { Title = SpecialScripts.Welcome, Text = config.WelcomeText });
+            Follow(player);
+        }
+
+        using var edit = ImRaii.Menu("Edit messages");
+        if (!edit)
+            return;
+        if (ImGui.MenuItem("Invite message"))
+            workflow.Edit(SpecialScripts.Recruit);
+        if (ImGui.MenuItem("Welcome message"))
+            workflow.Edit(SpecialScripts.Welcome);
+    }
+
     private static float ChatHeight => ImGui.GetTextLineHeightWithSpacing() * 7;
 
     /// <summary>The tells to and from the one selected player.</summary>
@@ -416,6 +565,41 @@ public sealed class MainWindow : Window
         if (newest != shownChat)
             ImGui.SetScrollHereY(1f);
         shownChat = newest;
+    }
+
+    /// <summary>Lets the user type to one player without leaving the window.</summary>
+    private void DrawBox(Prospect player)
+    {
+        using var id = ImRaii.PushId($"box{player.Key}");
+        var text = typed.GetValueOrDefault(player.Key, string.Empty);
+        ImGui.SetNextItemWidth(-(110 * ImGuiHelpers.GlobalScale));
+        if (focusBox)
+            ImGui.SetKeyboardFocusHere();
+        focusBox = false;
+        var enter = ImGui.InputTextWithHint("##typed", $"Type to {player.Name} and press Enter", ref text, TellBuilder.MaxBytes, ImGuiInputTextFlags.EnterReturnsTrue);
+        if (ImGui.IsItemActive())
+        {
+            // Stay with this player while typing, even when someone else replies.
+            typingTo = player.Key;
+            if (!selection.Contains(player.Key) || selection.Count != 1)
+                selection.SelectOnly(player.Key);
+        }
+
+        typed[player.Key] = text;
+        ImGui.SameLine();
+        using (ImRaii.Disabled(inviter.IsRunning || text.Trim().Length == 0))
+        {
+            if (!ImGui.Button("Send", new Vector2(-1, 0)) && !enter)
+                return;
+        }
+
+        if (inviter.IsRunning || text.Trim().Length == 0)
+            return;
+        inviter.ClearStatus();
+        if (sender.SendTyped(player, text))
+            typed.Remove(player.Key);
+        selection.SelectOnly(player.Key);
+        focusBox = true;
     }
 
     private void DrawFooter()

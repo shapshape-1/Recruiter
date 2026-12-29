@@ -84,7 +84,7 @@ public static class NextUp
             return new NextStep(NextAction.DoNotContact, player, $"Do not contact {player.Name} again", said);
 
         if (tone == ReplyTone.Yes && open && CanJoin(player, options))
-            return new NextStep(NextAction.Recruit, player, $"Recruit {player.Name}", said);
+            return new NextStep(NextAction.Recruit, player, $"Invite {player.Name} to FC", said);
 
         // The invite ran out or was missed: send another.
         if (record.Status == ContactStatus.Invited && AsksAgain(record.LastReply) && CanJoin(player, options))

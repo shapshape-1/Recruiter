@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Recruiter.Core;
 
-/// <summary>The last step: a welcome in Free Company chat, once a player has joined.</summary>
+/// <summary>The welcome in Free Company chat, once a player has joined.</summary>
 public static class WelcomePost
 {
     /// <summary>The private welcome from before version 6.</summary>

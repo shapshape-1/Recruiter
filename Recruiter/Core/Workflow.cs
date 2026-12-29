@@ -6,11 +6,11 @@ namespace Recruiter.Core;
 
 /// <summary>
 /// The scripts in order. Scripts that share a step number are versions of the same message, to compare against
-/// each other. Recruit always comes after the last step.
+/// each other. Inviting comes after them, whenever someone says yes.
 /// </summary>
 public static class Workflow
 {
-    /// <summary>Stands for the Recruit step, which is not a script.</summary>
+    /// <summary>They said yes, or got every step: time for the Free Company invite, which is not a step.</summary>
     public const int Recruit = int.MaxValue;
 
     /// <summary>Nothing left to do for this player.</summary>
@@ -22,7 +22,7 @@ public static class Workflow
     /// <summary>They said something no step covers, so it needs an answer of its own.</summary>
     public const int NeedsAnswer = -2;
 
-    /// <summary>They joined, so the last step is a welcome in Free Company chat.</summary>
+    /// <summary>They joined, so what is left is a welcome in Free Company chat.</summary>
     public const int Welcome = -3;
 
     public static List<int> Steps(IEnumerable<MessageTemplate> scripts) =>

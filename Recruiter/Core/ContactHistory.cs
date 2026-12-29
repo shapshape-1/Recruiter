@@ -65,6 +65,9 @@ public sealed class ContactRecord
     /// <summary>Never message or invite this player.</summary>
     public bool DoNotContact { get; set; }
 
+    /// <summary>The user is done with this conversation. A new reply opens it again.</summary>
+    public bool Closed { get; set; }
+
     /// <summary>Added from another officer's list.</summary>
     public bool Shared { get; set; }
 
@@ -91,6 +94,7 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
 
     private static readonly TimeSpan FollowUpAfter = TimeSpan.FromHours(24);
     private static readonly TimeSpan FollowUpUntil = TimeSpan.FromDays(14);
+    private static readonly TimeSpan TalkingFor = TimeSpan.FromDays(7);
     private static readonly TimeSpan WelcomeUntil = TimeSpan.FromDays(3);
 
     public int WaitingCount => records.Values.Count(r => r.Waiting);
@@ -111,6 +115,8 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
         // Talking to someone who was invited or joined does not undo that.
         if (record.Status is not (ContactStatus.Invited or ContactStatus.Joined) || status == ContactStatus.Invited)
             record.Status = status;
+        if (status == ContactStatus.Invited)
+            record.Closed = false;
         if (script.Length == 0)
             return;
         if (record.FirstScript.Length == 0)
@@ -126,7 +132,7 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
             return;
         if (id.Length > 0 && !record.SentIds.Contains(id))
             record.SentIds.Add(id);
-        if (!record.SentScripts.Contains(script))
+        if (script.Length > 0 && !record.SentScripts.Contains(script))
             record.SentScripts.Add(script);
     }
 
@@ -154,6 +160,7 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
         if (!records.TryGetValue(key, out var record) || record.Status == ContactStatus.Joined)
             return false;
         record.Status = ContactStatus.Joined;
+        record.Closed = false;
         record.JoinedUtc = utcNow;
         if (record.FirstScript.Length > 0)
             scoreboard.CountJoin(record.FirstScript);
@@ -161,8 +168,6 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
     }
 
     public bool NeedsWelcome(string key, DateTime utcNow) => records.TryGetValue(key, out var r) && NeedsWelcome(r, utcNow);
-
-    public IEnumerable<string> NeedingWelcome(DateTime utcNow) => records.Where(r => NeedsWelcome(r.Value, utcNow)).Select(r => r.Key);
 
     private static bool NeedsWelcome(ContactRecord r, DateTime utcNow) =>
         WelcomePost.IsNeeded(r) && utcNow - r.JoinedUtc <= WelcomeUntil;
@@ -247,8 +252,36 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
 
     public bool IsWaiting(string key) => records.TryGetValue(key, out var record) && record.Waiting;
 
-    public IEnumerable<string> RepliedSince(DateTime utc) =>
-        records.Where(r => r.Value.Waiting || r.Value.LastReplyUtc >= utc).Select(r => r.Key);
+    /// <summary>
+    /// They replied, were invited or joined, and something happened in the last week. Players who only got a
+    /// message are not there yet.
+    /// </summary>
+    public bool IsTalking(string key, DateTime utcNow) => records.TryGetValue(key, out var r) && IsTalking(r, utcNow);
+
+    public IEnumerable<string> Talking(DateTime utcNow) => records.Where(r => IsTalking(r.Value, utcNow)).Select(r => r.Key);
+
+    private static bool IsTalking(ContactRecord r, DateTime utcNow)
+    {
+        if (r.Waiting)
+            return true;
+        if (r.DoNotContact || r.Closed || (r.LastReplyUtc == null && r.Status is not (ContactStatus.Invited or ContactStatus.Joined)))
+            return false;
+        return utcNow - LastActivity(r) <= TalkingFor;
+    }
+
+    public DateTime LastActivity(string key) => records.TryGetValue(key, out var r) ? LastActivity(r) : DateTime.MinValue;
+
+    private static DateTime LastActivity(ContactRecord r) =>
+        new[] { r.LastContactUtc, r.LastReplyUtc ?? DateTime.MinValue, r.JoinedUtc ?? DateTime.MinValue }.Max();
+
+    /// <summary>Puts them back with everyone else until they write again.</summary>
+    public void CloseTalk(string key)
+    {
+        if (!records.TryGetValue(key, out var record))
+            return;
+        record.Closed = true;
+        record.Waiting = false;
+    }
 
     public void RecordReply(string key, string reply, DateTime utcNow)
     {
@@ -258,6 +291,7 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
         record.LastReply = reply.Trim();
         record.LastReplyUtc = utcNow;
         record.Waiting = true;
+        record.Closed = false;
 
         // A reply proves that the message arrived.
         var hour = record.LastContactUtc.ToLocalTime().Hour;

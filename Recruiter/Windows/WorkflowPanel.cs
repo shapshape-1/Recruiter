@@ -96,9 +96,7 @@ public sealed class WorkflowPanel(
         var upNext = recipients.Count == 0 ? Workflow.Finished : Workflow.UpNext(record, config.Messages, config.Answers);
         var choice = picked ?? current switch
         {
-            Workflow.Recruit => SpecialScripts.Recruit,
-            Workflow.Welcome => SpecialScripts.Welcome,
-            Workflow.Finished or Workflow.AwaitingReply or Workflow.NeedsAnswer => string.Empty,
+            Workflow.Recruit or Workflow.Welcome or Workflow.Finished or Workflow.AwaitingReply or Workflow.NeedsAnswer => string.Empty,
             _ => nextUp.PickFor(current)?.Id ?? string.Empty,
         };
         ImGui.TextUnformatted(recipients.Count == 0 ? "Workflow" : $"Workflow for {Audience(recipients)}");
@@ -120,23 +118,10 @@ public sealed class WorkflowPanel(
         }
 
         if (steps.Count > 0)
-            Arrow(right, 170 * ImGuiHelpers.GlobalScale);
-        var done = record?.Status is ContactStatus.Invited or ContactStatus.Joined;
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(StepColor(upNext == Workflow.Recruit, done), $"{steps.Count + 1}.");
-        ImGui.SameLine(0, NumberGap);
-        DrawSpecial(SpecialScripts.Recruit, $"Recruit{(done ? " (done)" : string.Empty)}", choice, StepColor(upNext == Workflow.Recruit, done), "Sends the Free Company invite and this message. Always comes after your own steps.");
-        DropTarget(steps.Count + 1);
-        Arrow(right, 190 * ImGuiHelpers.GlobalScale);
-        var welcomed = record?.SentScripts.Contains(SpecialScripts.Welcome) == true;
-        var welcomeColor = StepColor(upNext == Workflow.Welcome, welcomed);
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(welcomeColor, $"{steps.Count + 2}.");
-        ImGui.SameLine(0, NumberGap);
-        DrawSpecial(SpecialScripts.Welcome, $"Welcome{(welcomed ? " (done)" : string.Empty)}", choice, welcomeColor, "Once they joined, this welcomes them in Free Company chat, where everyone can see it.");
-        ImGui.SameLine(0, StepGap);
+            ImGui.SameLine(0, StepGap);
         if (ImGui.SmallButton("+ Step"))
             change = () => Add(steps.Count + 1);
+        DropTarget(steps.Count + 1);
 
         // Everything outside the workflow, so that no message is edited anywhere else.
         ImGui.AlignTextToFramePadding();
@@ -155,17 +140,13 @@ public sealed class WorkflowPanel(
         // Their reply needs its own answer, which has its own Send button below.
         if (choice.Length > 0 || record?.Waiting != true)
             DrawSendButton(choice);
-        var waitsFor = current == Workflow.AwaitingReply ? "reply" : record?.Status == ContactStatus.Invited && !record.Waiting ? "join" : string.Empty;
-        if (waitsFor.Length > 0 && picked == null && player != null)
+        var waitsToJoin = record is { Status: ContactStatus.Invited, Waiting: false };
+        if ((current == Workflow.AwaitingReply || waitsToJoin) && picked == null && player != null)
         {
-            var next = upNext switch
-            {
-                Workflow.Recruit => "Recruit",
-                Workflow.Welcome => "Welcome",
-                _ => $"Step {upNext}",
-            };
             ImGui.AlignTextToFramePadding();
-            ImGui.TextColored(Theme.Yellow, $"{next} is up next, once {player.Name} {(waitsFor == "join" ? "joins" : "replies")}.");
+            ImGui.TextColored(Theme.Yellow, waitsToJoin ? $"Invited. Waiting for {player.Name} to join."
+                : upNext == Workflow.Recruit ? $"Waiting for {player.Name} to reply."
+                : $"Step {upNext} is up next, once {player.Name} replies.");
             ImGui.SameLine();
             if (ImGui.SmallButton("Go to the next player"))
                 MoveOn?.Invoke();
@@ -233,24 +214,67 @@ public sealed class WorkflowPanel(
         DrawSendItem(id);
     }
 
+    /// <summary>Opens the suggested reply to what this player said last, even when a step fits too.</summary>
+    /// <returns>True when it was clicked.</returns>
+    public bool DrawReplyItem(Prospect player)
+    {
+        var record = history.Find(player.Key);
+        var ready = record is { Waiting: true, DoNotContact: false };
+        var clicked = ImGui.MenuItem(ready ? "Recommended response" : "Recommended response (nothing to answer)", string.Empty, false, ready);
+        if (!ready)
+            return false;
+        if (ImGui.IsItemHovered())
+        {
+            using var tooltip = ImRaii.Tooltip();
+            using var wrap = ImRaii.TextWrapPos(400 * ImGuiHelpers.GlobalScale);
+            ImGui.TextUnformatted($"{player.Name} said: {record!.LastReply}");
+            if (record.Draft.Length > 0)
+                ImGui.TextUnformatted($"\nSuggested: {TellBuilder.Fill(record.Draft, player.Name, player.World)}");
+            ImGui.TextDisabled("Click to edit it and send it.");
+        }
+
+        if (!clicked)
+            return false;
+        ownAnswerFor = NextUp.ReplyId(player.Key, record!);
+        useSaved = false;
+        return true;
+    }
+
+    /// <summary>One item for each saved message, to send it to the player whose menu is open.</summary>
+    public void DrawPlayerItems(Prospect player)
+    {
+        foreach (var script in config.Messages.Where(s => s.Text.Trim().Length > 0))
+        {
+            var (to, problem) = Check(script.Id, [player]);
+            using var id = ImRaii.PushId(script.Id);
+            if (ImGui.MenuItem(problem.Length > 0 ? $"Send {script.Title} ({problem})" : $"Send {script.Title}", string.Empty, false, problem.Length == 0))
+                Send(script.Id, to);
+            if (!ImGui.IsItemHovered())
+                continue;
+            using var tooltip = ImRaii.Tooltip();
+            using var wrap = ImRaii.TextWrapPos(400 * ImGuiHelpers.GlobalScale);
+            ImGui.TextUnformatted(TellBuilder.Fill(script.Text, player.Name, player.World));
+        }
+    }
+
     private void DrawSendItem(string id)
     {
-        var (to, problem) = Check(id);
+        var (to, problem) = Check(id, recipients);
         using (ImRaii.Disabled(problem.Length > 0))
         {
-            if (ImGui.MenuItem(problem.Length > 0 ? $"Send ({problem})" : id == SpecialScripts.Welcome ? $"Welcome {Audience(to)} in FC chat" : $"Send to {Audience(to)}"))
+            if (ImGui.MenuItem(problem.Length > 0 ? $"Send ({problem})" : $"Send to {Audience(to)}"))
                 Send(id, to);
         }
     }
 
     private void DrawSendButton(string choice)
     {
-        var (to, problem) = Check(choice);
-        var name = config.Messages.Find(s => s.Id == choice)?.Title ?? (choice == SpecialScripts.Recruit ? "invite" : choice);
+        var (to, problem) = Check(choice, recipients);
+        var name = config.Messages.Find(s => s.Id == choice)?.Title ?? choice;
         using (ImRaii.Disabled(problem.Length > 0))
-        using (ImRaii.PushColor(ImGuiCol.Button, (choice == SpecialScripts.Recruit ? Theme.Blue : Theme.Green) with { W = 0.45f }))
+        using (ImRaii.PushColor(ImGuiCol.Button, Theme.Green with { W = 0.45f }))
         {
-            if (ImGui.Button($"{(problem.Length > 0 ? "Send" : choice == SpecialScripts.Welcome ? $"Welcome {Audience(to)} in FC chat" : $"Send {name} to {Audience(to)}")}###send", new Vector2(-1, ImGui.GetFrameHeight() * 1.4f)))
+            if (ImGui.Button($"{(problem.Length > 0 ? "Send" : $"Send {name} to {Audience(to)}")}###send", new Vector2(-1, ImGui.GetFrameHeight() * 1.4f)))
                 Send(choice, to);
         }
 
@@ -261,22 +285,18 @@ public sealed class WorkflowPanel(
     private static string Audience(List<Prospect> players) => players.Count == 1 ? players[0].Name : $"{players.Count} players";
 
     /// <summary>Who would get a message, and why it cannot be sent if so.</summary>
-    private (List<Prospect> To, string Problem) Check(string id)
+    private (List<Prospect> To, string Problem) Check(string id, List<Prospect> players)
     {
         if (id.Length == 0)
-            return ([], recipients.Count == 0 ? "select a player first" : "pick a message first");
+            return ([], players.Count == 0 ? "select a player first" : "pick a message first");
         var script = config.Messages.Find(s => s.Id == id);
-        var to = recipients.FindAll(p => !history.IsDoNotContact(p.Key) && !(script?.OnlyNew == true && history.WasContacted(p.Key)));
-        if (id == SpecialScripts.Welcome)
-            to.RemoveAll(p => history.Find(p.Key)?.Status != ContactStatus.Joined);
-        var problem = recipients.Count == 0 ? "select a player first"
+        var to = players.FindAll(p => !history.IsDoNotContact(p.Key) && !(script?.OnlyNew == true && history.WasContacted(p.Key)));
+        var problem = players.Count == 0 ? "select a player first"
             : nextUp.IsBusy ? "wait until the current search or message is done"
-            : id == SpecialScripts.Recruit ? recipients.Count > 1 ? "invites go to one player at a time" : string.Empty
             : TextOf(id).Trim().Length == 0 ? "this message is empty"
-            : to.Count == 0 && id == SpecialScripts.Welcome ? "they have not joined yet. If they have, right-click them in the list and mark them as joined"
             : to.Count == 0 ? "already contacted, or marked do not contact"
             : string.Empty;
-        return (id == SpecialScripts.Recruit ? recipients : to, problem);
+        return (to, problem);
     }
 
     private void Send(string id, List<Prospect> to)
@@ -284,20 +304,11 @@ public sealed class WorkflowPanel(
         FinishTitle();
         config.Save();
         inviter.ClearStatus();
-        if (id == SpecialScripts.Recruit)
-        {
-            inviter.Start(to[0]);
-            Sent?.Invoke(to);
-        }
-        else
-        {
-            sender.Send(to, config.Messages.Find(s => s.Id == id) ?? new MessageTemplate { Title = id, Text = TextOf(id) });
-            if (!sender.IsSending)
-                return;
-            nextUp.ClearPicks();
-            Sent?.Invoke(to);
-        }
-
+        sender.Send(to, config.Messages.Find(s => s.Id == id) ?? new MessageTemplate { Title = id, Text = TextOf(id) });
+        if (!sender.IsSending)
+            return;
+        nextUp.ClearPicks();
+        Sent?.Invoke(to);
         picked = null;
     }
 
@@ -450,9 +461,9 @@ public sealed class WorkflowPanel(
         {
             ImGui.TextUnformatted(editing switch
             {
-                SpecialScripts.Recruit => "Recruit: sent right after the Free Company invite",
+                SpecialScripts.Recruit => "Invite message: sent right after the Free Company invite",
                 SpecialScripts.FollowUp => "Follow-up: offered once, a day after a message nobody answered. Empty turns it off.",
-                _ => "Welcome: goes to Free Company chat once a player joins. Empty turns it off.",
+                _ => "Welcome message: goes to Free Company chat, where everyone can see it.",
             });
         }
 
@@ -527,8 +538,32 @@ public sealed class WorkflowPanel(
         var place = Workflow.Current(record, config.Messages, config.Answers);
         if (place > Workflow.Finished && ownAnswerFor != id)
         {
-            ImGui.TextColored(Theme.Green, place == Workflow.Recruit ? "That sounds like a yes! Recruit is next." : "The next step fits what they said.");
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(Theme.Green, place == Workflow.Recruit ? "That sounds like a yes!" : "The next step fits what they said.");
             ImGui.SameLine();
+            if (place == Workflow.Recruit)
+            {
+                using (ImRaii.Disabled(nextUp.IsBusy))
+                using (ImRaii.PushColor(ImGuiCol.Button, Theme.Blue with { W = 0.45f }))
+                {
+                    if (ImGui.Button($"Invite {player.Name} to FC###invite"))
+                    {
+                        inviter.ClearStatus();
+                        inviter.Start(player);
+                        Sent?.Invoke([player]);
+                    }
+                }
+
+                // They may have asked something as well, so keep the answer in view.
+                if (record.Draft.Length > 0)
+                {
+                    DrawAnswers(player, record);
+                    return;
+                }
+
+                ImGui.SameLine();
+            }
+
             if (ImGui.SmallButton("Write something else"))
                 ownAnswerFor = id;
             return;

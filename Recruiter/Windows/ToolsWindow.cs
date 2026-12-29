@@ -216,7 +216,7 @@ public sealed class ToolsWindow : Window
         {
             ImGui.TextDisabled(meaning switch
             {
-                ReplyTone.Yes => "Read as a yes: with a real player, Recruit would light up.",
+                ReplyTone.Yes => "Read as a yes: with a real player, you would get a button to invite them.",
                 ReplyTone.No => "Read as a no: with a real player, it would suggest not contacting them again.",
                 ReplyTone.Interested => "Fits your next message: with a real player, that step would light up instead of this reply.",
                 _ => "With a real player, this reply would open for you to edit, send or skip.",

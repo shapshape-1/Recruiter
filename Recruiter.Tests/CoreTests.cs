@@ -210,7 +210,7 @@ public class ReplyTests
         }
 
         Assert.Equal("Zed Z,Ann A,Gone G", Shown(Now));
-        Assert.Equal("Zed Z,Ann A", Shown(Now.AddDays(2)));
+        Assert.Equal("Zed Z,Ann A", Shown(Now.AddDays(8)));
     }
 
     [Fact]
@@ -948,5 +948,74 @@ public class DefaultOrderTests
         ];
         var sorted = ProspectSort.Sort(found, ProspectColumn.Score, true, _ => "", _ => "", p => ProspectScore.Of(p, "Odin"));
         Assert.Equal(["New D", "Returner C", "Busy E", "Afk B", "Trial A"], ProspectList.Prioritize(sorted, new ContactHistory([], new Scoreboard())).Select(p => p.Name));
+    }
+}
+
+public class TalkingTests
+{
+    private static readonly DateTime Now = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+    private readonly ContactHistory history = new([], new Scoreboard());
+
+    private bool Talking(string key, int days = 0) => history.IsTalking(key, Now.AddDays(days));
+
+    [Fact]
+    public void Starts_with_a_reply_or_an_invite_and_ends_by_itself()
+    {
+        foreach (var key in new[] { "A A@Odin", "B B@Odin", "C C@Odin" })
+            history.Record(key, ContactStatus.Contacted, "hi", Now, "Short");
+        Assert.Empty(history.Talking(Now));
+
+        history.RecordReply("A A@Odin", "hi", Now);
+        history.Record("B B@Odin", ContactStatus.Invited, "", Now);
+        Assert.Equal(["A A@Odin", "B B@Odin"], history.Talking(Now).Order());
+
+        // Someone who waits for an answer never disappears.
+        Assert.True(Talking("A A@Odin", 30));
+        history.RecordSent("A A@Odin", "hello", Now);
+        Assert.True(Talking("A A@Odin", 6));
+        Assert.False(Talking("A A@Odin", 8));
+    }
+
+    [Fact]
+    public void Done_talking_lasts_until_they_write_again()
+    {
+        history.Record("A A@Odin", ContactStatus.Contacted, "hi", Now, "Short");
+        history.RecordReply("A A@Odin", "hm", Now);
+        history.CloseTalk("A A@Odin");
+        Assert.False(Talking("A A@Odin"));
+        Assert.Equal(0, history.WaitingCount);
+        history.RecordReply("A A@Odin", "ok invite me", Now);
+        Assert.True(Talking("A A@Odin"));
+    }
+
+    [Fact]
+    public void An_invite_marks_them_and_keeps_them_in_the_conversations_until_they_join()
+    {
+        history.Record("A A@Odin", ContactStatus.Invited, "", Now);
+        history.CloseTalk("A A@Odin");
+        Assert.True(history.MarkJoined("A A@Odin", Now));
+        Assert.True(Talking("A A@Odin"));
+        Assert.True(history.NeedsWelcome("A A@Odin", Now));
+        history.SetDoNotContact("A A@Odin", true, Now);
+        Assert.False(Talking("A A@Odin"));
+    }
+
+    [Fact]
+    public void Longest_wait_comes_first_then_the_newest_conversation()
+    {
+        void Reply(string key, int hour, bool answered)
+        {
+            history.Record(key, ContactStatus.Contacted, "hi", Now, "Short");
+            history.RecordReply(key, "hi", Now.AddHours(hour));
+            if (answered)
+                history.MarkAnswered(key);
+        }
+
+        Reply("Old Done@Odin", 1, true);
+        Reply("New Done@Odin", 4, true);
+        Reply("New Wait@Odin", 3, false);
+        Reply("Old Wait@Odin", 2, false);
+        var shown = ProspectList.ByConversation(ProspectList.Build([], _ => false, history, Now), history);
+        Assert.Equal(["Old Wait", "New Wait", "New Done", "Old Done"], shown.Select(p => p.Name));
     }
 }

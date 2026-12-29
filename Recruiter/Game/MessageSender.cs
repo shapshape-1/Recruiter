@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Dalamud.Game.Chat;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Text;
@@ -18,7 +19,7 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
     private readonly List<string> unconfirmed = [];
     private DateTime nextSend;
 
-    private sealed record Tell(Prospect Player, string Command, string Script, string Id, bool ToCompany = false);
+    private sealed record Tell(Prospect Player, string Command, string Script, string Id, bool ToCompany = false, bool Typed = false);
 
     public bool IsSending => pending != null || queue.Count > 0;
     public string Status { get; private set; } = string.Empty;
@@ -54,6 +55,39 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
             Status = "Nobody to message: they were already contacted, are marked do not contact, or have not joined yet.";
         unconfirmed.Clear();
         nextSend = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Sends what the user typed to one player. It goes before the rest of a batch, and never waits for the batch
+    /// to be started again.
+    /// </summary>
+    /// <returns>False when it cannot be sent. <see cref="Status"/> says why.</returns>
+    public bool SendTyped(Prospect player, string text)
+    {
+        if (history.IsDoNotContact(player.Key))
+        {
+            Status = $"{player.Name} is marked do not contact.";
+            return false;
+        }
+
+        if (!TryPrepare(player, text, out var command, out var error))
+        {
+            Status = error;
+            return false;
+        }
+
+        if (!IsSending)
+        {
+            unconfirmed.Clear();
+            nextSend = DateTime.UtcNow;
+        }
+
+        var waiting = queue.ToList();
+        waiting.Insert(waiting.TakeWhile(t => t.Typed).Count(), new Tell(player, command, string.Empty, string.Empty, Typed: true));
+        queue.Clear();
+        waiting.ForEach(queue.Enqueue);
+        Status = $"Your message to {player.Name} goes out next.";
+        return true;
     }
 
     /// <summary>Checks that a message can be sent to this player, without sending it.</summary>

@@ -31,11 +31,22 @@ public sealed class NextUpPanel(
     /// <summary>The one player selected in the list, who goes first when there is something to do for them.</summary>
     public string? Focus { get; set; }
 
+    /// <summary>Suggest for the people the user is talking with, or else for everyone in the search.</summary>
+    public bool Talking
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            nextRefresh = DateTime.MinValue;
+        }
+    }
+
     public Prospect? Player => step?.Player;
 
     public bool IsBusy => search.IsRunning || sender.IsSending || inviter.IsRunning;
-
-    public static float Height => (ButtonHeight + ImGui.GetStyle().ItemSpacing.Y) + (ImGui.GetTextLineHeightWithSpacing() * 2);
 
     public MessageTemplate? PickFor(int workflowStep) => Workflow.Pick(config.Messages, workflowStep, config.Scoreboard, picked);
 
@@ -84,7 +95,7 @@ public sealed class NextUpPanel(
         }
 
         // Always two lines, so the window does not jump when the suggestion changes.
-        ImGui.TextUnformatted(OneLine(current?.Why ?? (search.Results.Count == 0 ? "Press Find players to get started." : "Refresh later to find more players.")));
+        ImGui.TextUnformatted(OneLine(current?.Why ?? (Talking ? "Nobody is waiting for an answer." : search.Results.Count == 0 ? "Press Find players to get started." : "Refresh later to find more players.")));
         ImGui.TextDisabled(current?.Script == null
             ? OneLine(Explain(current))
             : OneLine("Sends: " + TellBuilder.Fill(current.Script.Text, current.Player.Name, current.Player.World)));
@@ -116,7 +127,7 @@ public sealed class NextUpPanel(
         var options = new NextStepOptions(config.Messages, config.Answers, config.FollowUpText, config.WelcomeText,
             Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText() ?? string.Empty,
             config.Scoreboard, picked);
-        var players = ProspectList.Build(search.Results, _ => true, history, now);
+        var players = ProspectList.Build(search.Results, _ => true, history, now).FindAll(p => history.IsTalking(p.Key, now) == Talking);
         return (Focus == null ? null : NextUp.Decide(players.FindAll(p => p.Key == Focus), history, options, skipped, now))
                ?? NextUp.Decide(players, history, options, skipped, now);
     }
