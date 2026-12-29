@@ -61,8 +61,9 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
     /// Sends what the user typed to one player. It goes before the rest of a batch, and never waits for the batch
     /// to be started again.
     /// </summary>
+    /// <param name="title">What the scoreboard calls it. Empty when the user wrote it.</param>
     /// <returns>False when it cannot be sent. <see cref="Status"/> says why.</returns>
-    public bool SendTyped(Prospect player, string text)
+    public bool SendTyped(Prospect player, string text, string title)
     {
         if (history.IsDoNotContact(player.Key))
         {
@@ -83,7 +84,7 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
         }
 
         var waiting = queue.ToList();
-        waiting.Insert(waiting.TakeWhile(t => t.Typed).Count(), new Tell(player, command, string.Empty, string.Empty, Typed: true));
+        waiting.Insert(waiting.TakeWhile(t => t.Typed).Count(), new Tell(player, command, title, string.Empty, Typed: true));
         queue.Clear();
         waiting.ForEach(queue.Enqueue);
         Status = $"Your message to {player.Name} goes out next.";

@@ -21,7 +21,8 @@ public static class WrappedBox
     private static int limit;
 
     /// <param name="maxBytes">Longest text in UTF-8 bytes, without the added line breaks.</param>
-    public static bool Draw(string label, ref string text, int maxBytes, Vector2 size)
+    /// <param name="enterEnds">Enter leaves the box instead of starting a new line. See <see cref="EnterPressed"/>.</param>
+    public static bool Draw(string label, ref string text, int maxBytes, Vector2 size, bool enterEnds = false)
     {
         var style = ImGui.GetStyle();
         var available = size.X > 0 ? size.X : ImGui.GetContentRegionAvail().X + size.X;
@@ -41,7 +42,9 @@ public static class WrappedBox
         (drawing, width, limit) = (id, lineWidth, maxBytes);
 
         // Undo is off: it remembers positions, and those move when lines are wrapped again.
-        const ImGuiInputTextFlags flags = ImGuiInputTextFlags.CallbackAlways | ImGuiInputTextFlags.NoUndoRedo;
+        var flags = ImGuiInputTextFlags.CallbackAlways | ImGuiInputTextFlags.NoUndoRedo;
+        if (enterEnds)
+            flags |= ImGuiInputTextFlags.CtrlEnterForNewLine;
         var changed = ImGui.InputTextMultiline(label, ref buffer, (maxBytes * 2) + 256, size, flags, OnEdit);
         if (owner == id && !ImGui.IsItemActive())
             owner = 0;
@@ -54,6 +57,10 @@ public static class WrappedBox
         text = plain;
         return true;
     }
+
+    /// <summary>True once when Enter ended the box that was just drawn.</summary>
+    public static bool EnterPressed() =>
+        ImGui.IsItemDeactivated() && (ImGui.IsKeyPressed(ImGuiKey.Enter) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter));
 
     private static float WidthOf(char c)
     {

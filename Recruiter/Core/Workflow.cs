@@ -13,50 +13,11 @@ public static class Workflow
     /// <summary>They said yes, or got every step: time for the Free Company invite, which is not a step.</summary>
     public const int Recruit = int.MaxValue;
 
-    /// <summary>Nothing left to do for this player.</summary>
-    public const int Finished = 0;
-
-    /// <summary>A message is out, and nothing is next until they answer it.</summary>
-    public const int AwaitingReply = -1;
-
-    /// <summary>They said something no step covers, so it needs an answer of its own.</summary>
-    public const int NeedsAnswer = -2;
-
-    /// <summary>They joined, so what is left is a welcome in Free Company chat.</summary>
-    public const int Welcome = -3;
-
     public static List<int> Steps(IEnumerable<MessageTemplate> scripts) =>
         scripts.Where(s => s.Step > 0).Select(s => s.Step).Distinct().Order().ToList();
 
     public static List<MessageTemplate> Versions(IEnumerable<MessageTemplate> scripts, int step) =>
         scripts.Where(s => s.Step == step).ToList();
-
-    /// <summary>
-    /// The step a player is at. After each message that is nothing until they reply, and then only a step if it
-    /// fits what they said.
-    /// </summary>
-    public static int Current(ContactRecord? record, IReadOnlyList<MessageTemplate> scripts, IEnumerable<QuickAnswer> answers)
-    {
-        if (record == null)
-            return Steps(scripts.Where(s => s.Text.Length > 0)).FirstOrDefault(Recruit);
-        if (WelcomePost.IsNeeded(record))
-            return Welcome;
-        if (record is { DoNotContact: true } or { Status: ContactStatus.Invited or ContactStatus.Joined })
-            return Finished;
-        if (!record.Waiting)
-            return AwaitingReply;
-
-        // Someone who said yes does not need the steps in between.
-        if (record.Tone == ReplyTone.Yes)
-            return Recruit;
-
-        // The word lists cannot tell a general question from one about a topic, but the saved answers can.
-        var fits = record.Tone == ReplyTone.Interested && (record.Meaning != null || QuickAnswer.Match(record.LastReply, answers) == null);
-        var next = Next(record, scripts);
-
-        // Recruit needs a yes.
-        return fits && next != Recruit ? next : NeedsAnswer;
-    }
 
     /// <summary>The first step after what they already got.</summary>
     public static int Next(ContactRecord record, IReadOnlyList<MessageTemplate> scripts)
@@ -69,48 +30,6 @@ public static class Workflow
 
     public static bool WasSent(ContactRecord record, MessageTemplate script) =>
         script.Id.Length > 0 && record.SentIds.Contains(script.Id);
-
-    /// <summary>The version sent least so far, so that each gets a fair test.</summary>
-    public static MessageTemplate? Pick(IEnumerable<MessageTemplate> scripts, int step, Scoreboard board) =>
-        Versions(scripts, step).Where(s => s.Text.Length > 0)
-            .MinBy(s => board.Scripts.TryGetValue(s.Title, out var stats) ? stats.Sent : 0);
-
-    /// <summary>Moves a script to a place in the workflow, along with the other versions of its message.</summary>
-    /// <param name="position">The step number to take over. Anything past the last step means the end.</param>
-    public static void Move(List<MessageTemplate> scripts, MessageTemplate script, int position)
-    {
-        var steps = Groups(scripts);
-        var moved = steps.Find(g => g.Contains(script)) ?? [script];
-        steps.Remove(moved);
-        steps.Insert(Math.Clamp(position - 1, 0, steps.Count), moved);
-        Apply(scripts, steps);
-    }
-
-    /// <summary>Makes a script another version of the message at a step.</summary>
-    public static void Join(List<MessageTemplate> scripts, MessageTemplate script, int step)
-    {
-        script.Step = step;
-        Tidy(scripts);
-    }
-
-    /// <summary>Gives one version its own step, right after the one it was in.</summary>
-    public static void Split(List<MessageTemplate> scripts, MessageTemplate script)
-    {
-        var steps = Groups(scripts);
-        var at = steps.FindIndex(g => g.Contains(script));
-        if (at < 0 || !steps[at].Remove(script))
-            return;
-        steps.Insert(at + 1, [script]);
-        Apply(scripts, steps);
-    }
-
-    /// <summary>Takes a script out of the workflow but keeps it.</summary>
-    public static void Remove(List<MessageTemplate> scripts, MessageTemplate script)
-    {
-        script.Step = 0;
-        script.OnlyNew = false;
-        Tidy(scripts);
-    }
 
     /// <summary>
     /// Numbers the steps 1, 2, 3 without gaps and puts the list in that order. Only the first step is for players

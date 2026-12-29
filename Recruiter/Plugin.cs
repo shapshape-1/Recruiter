@@ -31,8 +31,6 @@ public sealed class Plugin : IDalamudPlugin
     private readonly CompanyInviter inviter;
     private readonly ReplyInbox inbox;
     private readonly JoinTracker joins;
-    private readonly NextUpPanel nextUp;
-    private readonly WorkflowPanel workflow;
     private readonly AiDrafter ai;
     private readonly MainWindow mainWindow;
 
@@ -44,11 +42,10 @@ public sealed class Plugin : IDalamudPlugin
         inviter = new CompanyInviter(config, history, sender);
         inbox = new ReplyInbox(config, history);
         joins = new JoinTracker(config, history);
-        nextUp = new NextUpPanel(config, history, search, sender, inviter);
         ai = new AiDrafter(config, history);
-        workflow = new WorkflowPanel(config, history, nextUp, sender, inviter, ai);
+        var messages = new MessagePanel(config, history, search, sender, inviter);
         var toolsWindow = new ToolsWindow(config, history, ai);
-        mainWindow = new MainWindow(config, history, search, sender, inviter, joins, nextUp, workflow, toolsWindow);
+        mainWindow = new MainWindow(config, history, search, sender, inviter, joins, ai, messages, toolsWindow);
         windows.AddWindow(mainWindow);
         windows.AddWindow(toolsWindow);
 
@@ -66,14 +63,12 @@ public sealed class Plugin : IDalamudPlugin
         Chat.ChatMessage += inviter.OnChatMessage;
         inbox.ReplyReceived += OnReply;
         joins.Joined += OnJoined;
-        nextUp.ReadRequested += mainWindow.ShowPlayer;
         ClientState.Logout += OnLogout;
     }
 
     public void Dispose()
     {
         ClientState.Logout -= OnLogout;
-        nextUp.ReadRequested -= mainWindow.ShowPlayer;
         joins.Joined -= OnJoined;
         inbox.ReplyReceived -= OnReply;
         Chat.ChatMessage -= inviter.OnChatMessage;

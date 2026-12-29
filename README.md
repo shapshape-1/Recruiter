@@ -19,23 +19,19 @@ The GitHub repository must be public, or Dalamud cannot download from it.
    **Refresh** searches again, updates the list and removes players who logged off. The best Fit is on top, then by name. Free trial players come after everyone who can join, and players you already contacted are at the very bottom. AFK players are yellow.
 2. Green rows have not been contacted. Red rows have, and blue rows were invited to your Free Company. Orange means a message was tried but the game did not show it going out. This updates by itself, and right-click changes it by hand.
 3. Click a column title to sort. Click a player, Shift+click for a range, or Ctrl+click to add and remove. There is no limit, but large batches make spam reports more likely.
-4. Right-click a player, or one of several you selected, and pick a message to send. On **Players** you can also select players, pick a message above the list and press **Send**. Your opening messages skip anyone already contacted. Messages go out one every 4 seconds.
+4. Right-click a player and pick a message to send. With several selected, right-click one of them and it goes to all of them, one every 4 seconds. The other items in that menu work on everyone selected too, except invites, which go out one at a time. Your opening messages skip anyone already contacted.
 5. When a player says yes, right-click them and choose **Invite to FC**. It finds them in Player Search, sends the Free Company invite, then sends a message explaining how to accept, and marks them as invited. Do it again to send a new invite if theirs expired. If the game's menu does not open as expected, invite them by hand within three minutes, and it still marks them and sends the message.
 6. Once they joined, right-click them and choose **Welcome in FC chat**. If they ask what to do with the invite, **Send How to accept the invite** tells them. **Edit messages** in the same menu changes these texts.
 
 When someone you contacted sends you a tell, they move to the **Talking** tab, which flashes until everyone there has an answer (untick **Glow on replies** for a steady color). It also holds everyone you invited and new members. People leave it after a week of silence, or when you right-click them and choose **Done talking**. A new reply brings them back. New members do not go back to **Players**. Highlight someone to read the conversation, and type in the box below it to answer. Any tell you send them, by button or by hand, counts as an answer. The Yes, No and Question labels are guesses from common English words. Select one player to read your conversation with them. The latest 30 tells with each contacted player are saved, on your computer only.
 
-### Next Up
+### Messages and answers
 
-The big button at the top suggests one thing at a time. On **Talking**: answer a reply, invite someone who said yes, or welcome a new member. On **Players**: message the best new player who is online, or send one follow-up after a day of silence. Nothing is sent until you click it. **Skip** moves on.
+**Edit messages** in the right-click menu changes, adds and deletes messages. Nothing is ever sent by itself.
 
-### Messages
+When someone replies, right-click them and choose **Recommended response**. It puts an answer in the box at the bottom, where you edit it and press **Enter** to send it. **Write another response** asks the AI for a new one, and **Saved answers** puts one of your own there.
 
-Right-click a player to send them any saved message, or choose **Recommended response** to open the suggested answer to what they last said. To message several players at once, select them first, then right-click one of them. **Edit messages** in the same menu changes, adds and deletes messages, and sets when the big button suggests each one. Messages in the same place take turns, so the scoreboard can show which gets more replies.
-
-After a message goes out, nothing more is suggested until they reply. If they say yes, the invite is. If they want to hear more, the next message is. If they say anything else, a suggested reply opens, to edit, send or skip.
-
-The suggestion is your best saved answer. The plugin compares words, allows for short forms and small typos, and does not use AI, so read it before you send it. If you send a different answer instead, similar messages get that one next time. Your edits are saved for the next person.
+Without the AI, the recommendation is your best saved answer. The plugin compares words, allows for short forms and small typos, so read it before you send it. If you pick a different saved answer, similar messages get that one next time. Change the answers under **AI, answers and more**.
 
 ### AI replies (optional)
 
@@ -48,7 +44,7 @@ Under **AI, answers and more**, the **AI replies** tab can write an answer to ea
 - Invited players are marked as joined when the game announces it, or once you open your Free Company member list. Right-click to do it by hand.
 - **AI, answers and more** also lets officers swap lists of who was contacted, by copy and paste. Conversations are never included.
 
-**Hide contacted**, **Hide players already in a Free Company** and **My home world only** are switched on every time the window opens.
+**Hide contacted and free trial**, **Hide players already in a Free Company** and **My home world only** are switched on every time the window opens.
 
 Inviting needs a Free Company rank that can invite, a player on your home world who is online, and the English game client.
 

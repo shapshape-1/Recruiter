@@ -21,8 +21,8 @@ public sealed class MainWindow : Window
     private readonly MessageSender sender;
     private readonly CompanyInviter inviter;
     private readonly JoinTracker joins;
-    private readonly NextUpPanel nextUp;
-    private readonly WorkflowPanel workflow;
+    private readonly AiDrafter ai;
+    private readonly MessagePanel messages;
     private readonly ToolsWindow toolsWindow;
     private readonly Selection playerSelection = new();
     private readonly Selection talkSelection = new();
@@ -31,6 +31,12 @@ public sealed class MainWindow : Window
 
     // Text typed to each player but not sent yet, so it can never go to someone else.
     private readonly Dictionary<string, string> typed = [];
+
+    // What was put in the box for each player, and the reply it is for, to learn from what the user makes of it.
+    private readonly Dictionary<string, (Recommended Offer, string Shown, string Theirs, bool Picked)> offered = [];
+
+    // The player whose box gets the AI's reply as soon as it is written.
+    private string? wanted;
 
     // The player whose reply box has the cursor.
     private string? typingTo;
@@ -44,6 +50,9 @@ public sealed class MainWindow : Window
     private ProspectColumn sortColumn = ProspectColumn.Score;
     private bool sortDescending = true;
     private float shownProgress;
+
+    // A new number makes a new table, which starts sorted by Fit again.
+    private int tableNumber;
     private Prospect? following;
     private bool hideContacted;
     private bool hideInCompany;
@@ -51,7 +60,7 @@ public sealed class MainWindow : Window
     private (string Key, DateTime Utc) shownChat;
 
     public MainWindow(Configuration config, ContactHistory history, PlayerSearch search, MessageSender sender,
-        CompanyInviter inviter, JoinTracker joins, NextUpPanel nextUp, WorkflowPanel workflow, ToolsWindow toolsWindow)
+        CompanyInviter inviter, JoinTracker joins, AiDrafter ai, MessagePanel messages, ToolsWindow toolsWindow)
         : base("Recruiter###RecruiterMain")
     {
         this.config = config;
@@ -60,11 +69,9 @@ public sealed class MainWindow : Window
         this.sender = sender;
         this.inviter = inviter;
         this.joins = joins;
-        this.nextUp = nextUp;
-        this.workflow = workflow;
-        workflow.Sent += players => Follow(players.Count == 1 ? players[0] : null);
-        workflow.Skipped += () => Follow(null);
-        nextUp.Messaged += Follow;
+        this.ai = ai;
+        this.messages = messages;
+        messages.Sent += players => Follow(players.Count == 1 ? players[0] : null);
         this.toolsWindow = toolsWindow;
         SizeConstraints = new WindowSizeConstraints
         {
@@ -75,7 +82,7 @@ public sealed class MainWindow : Window
 
     private Selection selection => talking ? talkSelection : playerSelection;
 
-    private bool IsBusy => nextUp.IsBusy;
+    private bool IsBusy => messages.IsBusy;
 
     private static string HomeWorld => Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText() ?? string.Empty;
 
@@ -83,11 +90,18 @@ public sealed class MainWindow : Window
     public override void OnOpen()
     {
         hideContacted = hideInCompany = homeWorldOnly = true;
+        SortByFit();
         if (history.WaitingCount > 0)
             openTab = true;
     }
 
-    public void ShowPlayer(string key)
+    private void SortByFit()
+    {
+        tableNumber++;
+        (sortColumn, sortDescending) = (ProspectColumn.Score, true);
+    }
+
+    private void ShowPlayer(string key)
     {
         IsOpen = true;
         var isTalking = history.IsTalking(key, DateTime.UtcNow);
@@ -132,14 +146,12 @@ public sealed class MainWindow : Window
         selection.Prune(keys);
 
         var chosen = selection.Count == 1 ? visible.Find(p => selection.Contains(p.Key)) : null;
-        nextUp.Focus = chosen?.Key;
-        nextUp.Draw();
-        ImGui.Separator();
-        // Stay with the player who was just messaged, so the conversation stays open, until someone needs an answer.
-        var shown = following != null && nextUp.Player is { } next && history.IsWaiting(next.Key) ? next : following ?? nextUp.Player;
-        var player = chosen ?? (selection.Count == 0 ? shown : null);
         selectedPlayers = visible.FindAll(p => selection.Contains(p.Key));
-        workflow.Draw(player, talking ? null : selectedPlayers);
+        messages.Draw();
+
+        // Stay with the player who was just messaged, until someone needs an answer.
+        var next = talking ? visible.Find(p => history.IsWaiting(p.Key)) : null;
+        var player = chosen ?? (selection.Count == 0 ? next ?? following : null);
 
         // While talking, the conversation shows without selecting anyone.
         var reading = talking ? player : chosen;
@@ -147,7 +159,7 @@ public sealed class MainWindow : Window
         if (chat?.Count == 0)
             chat = null;
         var footerHeight = ImGui.GetFrameHeightWithSpacing() + (chat == null ? 0 : ChatHeight + ImGui.GetStyle().ItemSpacing.Y)
-                           + (reading == null ? 0 : ImGui.GetFrameHeightWithSpacing());
+                           + (reading == null ? 0 : BoxHeight + ImGui.GetTextLineHeight() + (ImGui.GetStyle().ItemSpacing.Y * 2));
         DrawTable(visible, keys, footerHeight);
         if (reading != null && chat != null)
             DrawChat(reading, chat);
@@ -186,7 +198,7 @@ public sealed class MainWindow : Window
 
         if (clicked != talking)
             following = null;
-        talking = nextUp.Talking = clicked;
+        talking = clicked;
     }
 
     /// <summary>Flashes the tab about once every two seconds, or keeps it lit when the glow is switched off.</summary>
@@ -202,7 +214,8 @@ public sealed class MainWindow : Window
     private bool IsNew(string key) => !history.WasContacted(key);
 
     private bool IsVisible(Prospect p) =>
-        !(hideContacted && history.WasContacted(p.Key) && !(p.Key == typedTo && playerSelection.Contains(p.Key)))
+        !(hideContacted && p.IsTrial)
+        && !(hideContacted && history.WasContacted(p.Key) && !(p.Key == typedTo && playerSelection.Contains(p.Key)))
         && !(hideInCompany && p.CompanyTag.Length > 0)
         && !(homeWorldOnly && p.World != HomeWorld);
 
@@ -215,6 +228,8 @@ public sealed class MainWindow : Window
             return ("Do not contact", Theme.Red);
         if (record?.Shared == true && record.Script.Length == 0 && record.Status == ContactStatus.Contacted)
             return ("Yes (other officer)", Theme.Red);
+        if (history.NeedsWelcome(player.Key, DateTime.UtcNow))
+            return ("Joined! Welcome them", Theme.Blue);
         if (history.IsFollowUpDue(player.Key, DateTime.UtcNow))
             return ("Yes, follow up?", Theme.Amber);
         if (talking && record is { Status: ContactStatus.Contacted })
@@ -253,6 +268,7 @@ public sealed class MainWindow : Window
             if (ImGui.Button("Find players", ImGuiHelpers.ScaledVector2(120, 0)))
             {
                 selection.Clear();
+                SortByFit();
                 search.Start(false);
             }
 
@@ -260,7 +276,10 @@ public sealed class MainWindow : Window
             using (ImRaii.Disabled(search.Results.Count == 0))
             {
                 if (ImGui.Button("Refresh"))
+                {
+                    SortByFit();
                     search.Start(true);
+                }
             }
 
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
@@ -292,7 +311,7 @@ public sealed class MainWindow : Window
             return;
         }
 
-        ImGui.Checkbox("Hide contacted", ref hideContacted);
+        ImGui.Checkbox("Hide contacted and free trial", ref hideContacted);
         ImGui.SameLine();
         ImGui.Checkbox("Hide players already in a Free Company", ref hideInCompany);
         ImGui.SameLine();
@@ -320,7 +339,7 @@ public sealed class MainWindow : Window
             flags |= ImGuiTableFlags.Sortable; // Conversations have their own order.
         // An open editor leaves less room, but never hide the list: the window scrolls instead.
         var height = Math.Max(ImGui.GetContentRegionAvail().Y - footerHeight, 140 * ImGuiHelpers.GlobalScale);
-        using var table = ImRaii.Table(talking ? "conversations" : "prospectsByFit", 11, flags, new Vector2(0, height));
+        using var table = ImRaii.Table(talking ? "conversations" : $"players{tableNumber}", 11, flags, new Vector2(0, height));
         if (!table)
             return;
 
@@ -330,7 +349,8 @@ public sealed class MainWindow : Window
         ImGui.TableSetupColumn("Fit", ImGuiTableColumnFlags.PreferSortDescending | ImGuiTableColumnFlags.DefaultSort);
         ImGui.TableSetupColumn(talking ? "Conversation" : "Reached out");
         ImGui.TableSetupColumn("Name");
-        ImGui.TableSetupColumn("Reply");
+        // Switched off instead of left out on Players, so the order stays the same on both tabs.
+        ImGui.TableSetupColumn("Reply", talking ? ImGuiTableColumnFlags.None : ImGuiTableColumnFlags.Disabled);
         ImGui.TableSetupColumn("Status");
         ImGui.TableSetupColumn("Type");
         ImGui.TableSetupColumn("World");
@@ -457,48 +477,157 @@ public sealed class MainWindow : Window
         if (!popup)
             return;
 
+        // Like in other lists: a right-click outside the selection is about that player alone.
+        if (!selection.Contains(player.Key))
+            selection.SelectOnly(player.Key);
+        if (selection.Count > 1)
+        {
+            DrawGroupMenu(selectedPlayers);
+            return;
+        }
+
         DrawInviteItems(player, record);
         ImGui.Separator();
-        if (workflow.DrawReplyItem(player))
-            ShowPlayer(player.Key);
-        workflow.DrawPlayerItems(player, selection.Count > 1 && selection.Contains(player.Key) ? selectedPlayers : [player]);
+        DrawAnswerItems(player, record);
+        messages.DrawItems([player]);
+        DrawEditMenu();
         ImGui.Separator();
         if (record != null && history.IsTalking(player.Key, DateTime.UtcNow) && ImGui.MenuItem("Done talking"))
-        {
-            history.CloseTalk(player.Key);
-            config.Save();
-        }
-
+            Change([player], p => history.CloseTalk(p.Key));
         if ((record == null || record.Status == ContactStatus.Unconfirmed) && ImGui.MenuItem("Mark as contacted"))
-        {
-            history.Record(player.Key, ContactStatus.Contacted, string.Empty, DateTime.UtcNow);
-            config.Save();
-        }
-
+            Change([player], MarkContacted);
         if (record?.Waiting == true && ImGui.MenuItem("Mark reply as answered"))
-        {
-            history.MarkAnswered(player.Key);
-            config.Save();
-        }
+            Change([player], p => history.MarkAnswered(p.Key));
 
+        // Also for invites the plugin did not see being accepted.
         if (record is { Status: not ContactStatus.Joined } && ImGui.MenuItem("Mark as joined"))
-        {
-            // Also for invites the plugin did not see being accepted.
             joins.MarkJoined(player.Key);
-        }
 
         var blocked = record?.DoNotContact == true;
         if (ImGui.MenuItem(blocked ? "Allow contact again" : "Do not contact"))
+            Change([player], p => history.SetDoNotContact(p.Key, !blocked, DateTime.UtcNow));
+        if (record != null && !blocked && ImGui.MenuItem("Mark as not contacted"))
+            Change([player], p => history.Forget(p.Key));
+    }
+
+    /// <summary>The menu for several selected players. Each item is for all of them.</summary>
+    private void DrawGroupMenu(List<Prospect> players)
+    {
+        if (players.Count == 0)
+            return;
+        ImGui.TextDisabled($"{players.Count} players selected");
+        ImGui.Separator();
+        messages.DrawItems(players);
+        DrawEditMenu();
+        ImGui.Separator();
+        var now = DateTime.UtcNow;
+        var open = players.FindAll(p => history.IsTalking(p.Key, now));
+        if (open.Count > 0 && ImGui.MenuItem($"Done talking ({open.Count})"))
+            Change(open, p => history.CloseTalk(p.Key));
+        var fresh = players.FindAll(p => history.Find(p.Key) is null or { Status: ContactStatus.Unconfirmed });
+        if (fresh.Count > 0 && ImGui.MenuItem($"Mark as contacted ({fresh.Count})"))
+            Change(fresh, MarkContacted);
+        var allowed = players.FindAll(p => !history.IsDoNotContact(p.Key));
+        if (allowed.Count > 0 && ImGui.MenuItem($"Do not contact ({allowed.Count})"))
+            Change(allowed, p => history.SetDoNotContact(p.Key, true, now));
+        var known = allowed.FindAll(p => history.Find(p.Key) != null);
+        if (known.Count > 0 && ImGui.MenuItem($"Mark as not contacted ({known.Count})"))
+            Change(known, p => history.Forget(p.Key));
+        ImGui.TextDisabled("Invites go out one at a time.");
+    }
+
+    private void Change(List<Prospect> players, Action<Prospect> action)
+    {
+        players.ForEach(action);
+        config.Save();
+    }
+
+    private void MarkContacted(Prospect player) =>
+        history.Record(player.Key, ContactStatus.Contacted, string.Empty, DateTime.UtcNow);
+
+    /// <summary>Puts a ready answer in the box at the bottom, to edit and send from there.</summary>
+    private void DrawAnswerItems(Prospect player, ContactRecord? record)
+    {
+        var ready = record is { Waiting: true, DoNotContact: false };
+        if (ImGui.MenuItem(ready ? "Recommended response" : "Recommended response (nothing to answer)", string.Empty, false, ready))
         {
-            history.SetDoNotContact(player.Key, !blocked, DateTime.UtcNow);
-            config.Save();
+            if (ai.Failed)
+                ai.Retry();
+            Want(player);
         }
 
-        if (record != null && !blocked && ImGui.MenuItem("Mark as not contacted"))
+        if (ready && ImGui.IsItemHovered())
         {
-            history.Forget(player.Key);
-            config.Save();
+            using var tooltip = ImRaii.Tooltip();
+            using var wrap = ImRaii.TextWrapPos(400 * ImGuiHelpers.GlobalScale);
+            ImGui.TextUnformatted($"{player.Name} said: {record!.LastReply}");
+            if (!ai.IsPending(player.Key) && Recommended.For(record, config.Answers) is { } offer)
+                ImGui.TextUnformatted($"\nSuggested: {TellBuilder.Fill(offer.Text, player.Name, player.World)}");
+            ImGui.TextDisabled("Click to put it in the box at the bottom. Edit it there and press Enter to send it.");
         }
+
+        if (ready && record!.Draft.Length > 0 && ImGui.MenuItem("Write another response"))
+        {
+            ai.Redo(player.Key);
+            Want(player);
+        }
+
+        using var saved = ImRaii.Menu("Saved answers");
+        if (!saved)
+            return;
+        foreach (var answer in config.Answers.Where(a => a.Text.Trim().Length > 0))
+        {
+            if (ImGui.MenuItem($"{answer.Title}###answer{config.Answers.IndexOf(answer)}"))
+                Offer(player, new Recommended(answer.Text.Trim(), answer), ready ? record!.LastReply : string.Empty, true);
+        }
+    }
+
+    private void Want(Prospect player)
+    {
+        wanted = player.Key;
+        ShowPlayer(player.Key);
+    }
+
+    /// <summary>Fills the box of the player the user wants an answer for, once there is one.</summary>
+    private void FillWanted(Prospect player)
+    {
+        if (wanted != player.Key || ai.IsPending(player.Key))
+            return;
+        wanted = null;
+        if (history.Find(player.Key) is { Waiting: true } record && Recommended.For(record, config.Answers) is { } offer)
+            Offer(player, offer, record.LastReply, false);
+    }
+
+    private void Offer(Prospect player, Recommended offer, string theirs, bool picked)
+    {
+        wanted = null;
+        var text = TellBuilder.Fill(offer.Text, player.Name, player.World);
+        typed[player.Key] = text;
+        offered[player.Key] = (offer, text, theirs, picked);
+        ShowPlayer(player.Key);
+        focusBox = true;
+    }
+
+    /// <summary>Learns from what the user sent instead of, or made of, what was put in the box.</summary>
+    private void Learn(Prospect player, string sent)
+    {
+        if (!offered.Remove(player.Key, out var from) || from.Theirs.Length == 0)
+            return;
+        if (from.Offer.Answer is { } answer)
+        {
+            if (from.Picked)
+                QuickAnswer.Learn(from.Theirs, answer, config.Answers);
+        }
+        else if (sent.Trim() != from.Shown)
+        {
+            AiExample.Add(config.AiExamples, new AiExample
+            {
+                Theirs = AiPrompt.HideName(from.Theirs, player.Name),
+                Yours = AiPrompt.HideName(sent.Trim(), player.Name),
+            });
+        }
+
+        config.Save();
     }
 
     private void DrawInviteItems(Prospect player, ContactRecord? record)
@@ -534,27 +663,30 @@ public sealed class MainWindow : Window
             sender.Send([player], new MessageTemplate { Title = SpecialScripts.Welcome, Text = config.WelcomeText });
             Follow(player);
         }
+    }
 
+    private void DrawEditMenu()
+    {
         using var edit = ImRaii.Menu("Edit messages");
         if (!edit)
             return;
         foreach (var script in config.Messages)
         {
             if (ImGui.MenuItem($"{script.Title}###edit{script.Id}"))
-                workflow.Edit(script.Id);
+                messages.Edit(script.Id);
         }
 
         if (ImGui.MenuItem("+ New message"))
-            workflow.Add();
+            messages.Add();
         ImGui.Separator();
         if (ImGui.MenuItem("Invite message"))
-            workflow.Edit(SpecialScripts.Recruit);
+            messages.Edit(SpecialScripts.Recruit);
         if (ImGui.MenuItem(SpecialScripts.HowToAccept))
-            workflow.Edit(SpecialScripts.HowToAccept);
+            messages.Edit(SpecialScripts.HowToAccept);
         if (ImGui.MenuItem(SpecialScripts.FollowUp))
-            workflow.Edit(SpecialScripts.FollowUp);
+            messages.Edit(SpecialScripts.FollowUp);
         if (ImGui.MenuItem("Welcome message"))
-            workflow.Edit(SpecialScripts.Welcome);
+            messages.Edit(SpecialScripts.Welcome);
     }
 
     private static float ChatHeight => ImGui.GetTextLineHeightWithSpacing() * 7;
@@ -580,16 +712,29 @@ public sealed class MainWindow : Window
         shownChat = newest;
     }
 
+    private static float BoxHeight => (ImGui.GetTextLineHeight() * 3) + (ImGui.GetStyle().FramePadding.Y * 2);
+
     /// <summary>Lets the user type to one player without leaving the window.</summary>
     private void DrawBox(Prospect player)
     {
+        FillWanted(player);
         using var id = ImRaii.PushId($"box{player.Key}");
+        var record = history.Find(player.Key);
+        if (wanted == player.Key)
+            ImGui.TextColored(Theme.Blue, "The AI is writing a reply...");
+        else if (record?.Waiting == true && ai is { IsOn: true, Failed: true })
+            ImGui.TextColored(Theme.Amber, ai.Status);
+        else if (record is { Waiting: true, Tone: ReplyTone.Yes, Status: not (ContactStatus.Invited or ContactStatus.Joined) })
+            ImGui.TextColored(Theme.Green, $"That sounds like a yes! Right-click {player.Name} to invite them.");
+        else
+            ImGui.TextDisabled($"To {player.Name}. Press Enter to send.");
+
         var text = typed.GetValueOrDefault(player.Key, string.Empty);
-        ImGui.SetNextItemWidth(-(110 * ImGuiHelpers.GlobalScale));
         if (focusBox)
             ImGui.SetKeyboardFocusHere();
         focusBox = false;
-        var enter = ImGui.InputTextWithHint("##typed", $"Type to {player.Name} and press Enter", ref text, TellBuilder.MaxBytes, ImGuiInputTextFlags.EnterReturnsTrue);
+        WrappedBox.Draw("##typed", ref text, TellBuilder.MaxBytes, new Vector2(-1, BoxHeight), true);
+        var enter = WrappedBox.EnterPressed();
         if (ImGui.IsItemActive())
         {
             // Stay with this player while typing, even when someone else replies.
@@ -599,18 +744,16 @@ public sealed class MainWindow : Window
         }
 
         typed[player.Key] = text;
-        ImGui.SameLine();
-        using (ImRaii.Disabled(inviter.IsRunning || text.Trim().Length == 0))
-        {
-            if (!ImGui.Button("Send", new Vector2(-1, 0)) && !enter)
-                return;
-        }
-
-        if (inviter.IsRunning || text.Trim().Length == 0)
+        if (text.Trim().Length == 0)
+            offered.Remove(player.Key);
+        if (!enter || inviter.IsRunning || text.Trim().Length == 0)
             return;
         inviter.ClearStatus();
-        if (sender.SendTyped(player, text))
+        var title = !offered.TryGetValue(player.Key, out var from) ? string.Empty
+            : from.Offer.Answer is { } answer ? $"Answer: {answer.Title}" : SpecialScripts.AiReply;
+        if (sender.SendTyped(player, text, title))
         {
+            Learn(player, text);
             typed.Remove(player.Key);
             typedTo = player.Key;
         }
@@ -644,6 +787,6 @@ public sealed class MainWindow : Window
         else if (sender.Status.Length > 0)
             ImGui.TextUnformatted(sender.Status);
         else
-            ImGui.TextDisabled("Right-click a player to message or invite them. Shift+click or Ctrl+click to select several first.");
+            ImGui.TextDisabled("Right-click a player for everything. Shift+click or Ctrl+click to select several first.");
     }
 }

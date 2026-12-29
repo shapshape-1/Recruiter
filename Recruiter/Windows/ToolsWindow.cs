@@ -216,10 +216,10 @@ public sealed class ToolsWindow : Window
         {
             ImGui.TextDisabled(meaning switch
             {
-                ReplyTone.Yes => "Read as a yes: with a real player, you would get a button to invite them.",
-                ReplyTone.No => "Read as a no: with a real player, it would suggest not contacting them again.",
-                ReplyTone.Interested => "Fits your next message: with a real player, that step would light up instead of this reply.",
-                _ => "With a real player, this reply would open for you to edit, send or skip.",
+                ReplyTone.Yes => "Read as a yes: with a real player, you would right-click them to invite them.",
+                ReplyTone.No => "Read as a no: with a real player, you could right-click them and choose Do not contact.",
+                ReplyTone.Interested => "Fits your next message: with a real player, More Info may say it better than this reply.",
+                _ => "With a real player, this is your Recommended response, to edit and send.",
             });
         }
 
@@ -272,7 +272,7 @@ public sealed class ToolsWindow : Window
 
     private void DrawAnswers()
     {
-        ImGui.TextWrapped("When a reply has one of the keywords, this answer is offered. You still click to send it. An answer without text is never offered, so fill in the ones that fit your Free Company.");
+        ImGui.TextWrapped("When a reply has one of the keywords, this answer is the Recommended response, unless the AI wrote one. You still press Enter to send it. An answer without text is never offered, so fill in the ones that fit your Free Company.");
         var changed = false;
         var delete = -1;
         for (var i = 0; i < config.Answers.Count; i++)

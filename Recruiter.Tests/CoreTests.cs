@@ -328,22 +328,14 @@ public class WorkflowTests
     private static readonly DateTime Now = new(2026, 1, 10, 12, 0, 0, DateTimeKind.Utc);
     private readonly Scoreboard board = new();
     private readonly ContactHistory history;
-    private readonly NextStepOptions options = new(DefaultScripts.Create(), QuickAnswer.Defaults(), "nudge", "welcome", "Odin", new Scoreboard());
 
     public WorkflowTests()
     {
         history = new ContactHistory([], board);
-        foreach (var script in options.Scripts)
-            script.Id = script.Title;
     }
 
     private static Prospect Player(string name) =>
         new(name, "Odin", ProspectKind.NewAdventurer, "WHM", "Gridania", "", PlayerActivity.Online) { SharesLanguage = true };
-
-    private NextStep? Next(params Prospect[] players) => Next([], players);
-
-    private NextStep? Next(string[] skipped, Prospect[] players) =>
-        NextUp.Decide(players, history, options, skipped.ToHashSet(), Now);
 
     private void Opened(string name, double hoursAgo = 1)
     {
@@ -351,72 +343,15 @@ public class WorkflowTests
         history.RecordAttempt($"{name}@Odin", "Message 1", "Message 1");
     }
 
-    [Theory]
-    [InlineData("yes please", NextAction.Recruit, null)]
-    [InlineData("no thanks", NextAction.DoNotContact, null)]
-    [InlineData("whats an fc?", NextAction.Send, "Answer: What is an FC?")]
-    [InlineData("do you have a house?", NextAction.Read, null)]
-    [InlineData("tell me more?", NextAction.Send, "More Info")]
-    [InlineData("hi there", NextAction.Send, "More Info")]
-    [InlineData("yeah tell me more", NextAction.Send, "More Info")]
-    [InlineData("tell me more about the rules", NextAction.Read, null)]
-    [InlineData("lol my cat is on the keyboard", NextAction.Send, "Answer: Anything else")]
-    public void Suggests_a_step_for_each_kind_of_reply(string reply, NextAction action, string? script)
-    {
-        Opened("A A");
-        history.RecordReply("A A@Odin", reply, Now);
-        var step = Next(Player("Z Z"), Player("A A"))!;
-        Assert.Equal((action, "A A", script), (step.Action, step.Player.Name, step.Script?.Title));
-    }
-
-    [Fact]
-    public void Information_is_sent_once_and_invited_players_are_only_read()
-    {
-        Opened("A A");
-        history.RecordAttempt("A A@Odin", "More Info", "More Info");
-        history.RecordReply("A A@Odin", "hmm", Now);
-        Assert.Equal("Answer: Anything else", Next(Player("A A"))!.Script!.Title);
-        history.RecordAttempt("A A@Odin", "Answer: Anything else");
-        Assert.Equal(NextAction.Read, Next(Player("A A"))!.Action);
-        history.Record("A A@Odin", ContactStatus.Invited, "", Now);
-        history.RecordReply("A A@Odin", "yes got it", Now);
-        Assert.Equal(NextAction.Read, Next(Player("A A"))!.Action);
-        history.RecordReply("A A@Odin", "no notification here", Now);
-        Assert.Equal("Answer: How to accept", Next(Player("A A"))!.Script!.Title);
-    }
-
-    [Fact]
-    public void Skipping_moves_on_until_a_new_reply()
-    {
-        Opened("A A");
-        history.RecordReply("A A@Odin", "yes", Now);
-        Prospect[] players = [Player("A A"), Player("B B")];
-        var id = Next(players)!.Id;
-        Assert.Equal("B B", Next([id], players)!.Player.Name);
-        history.RecordReply("A A@Odin", "yes!!", Now.AddMinutes(1));
-        Assert.Equal("A A", Next([id], players)!.Player.Name);
-    }
-
-    [Fact]
-    public void Opens_only_with_players_who_can_join()
-    {
-        var best = Player("Good G");
-        Assert.Null(Next(best with { IsTrial = true }, best with { CompanyTag = "ABC" }, best with { World = "Shiva" },
-            best with { Activity = PlayerActivity.Afk }));
-        Assert.Equal("Good G", Next(Player("A A") with { SharesLanguage = false }, best)!.Player.Name);
-        history.SetDoNotContact(best.Key, true, Now);
-        Assert.Null(Next(best));
-    }
-
     [Fact]
     public void Nudges_once_after_a_day_of_silence()
     {
         Opened("Early E", 23);
         Opened("Quiet Q", 25);
-        Prospect[] players = [Player("Early E"), Player("Quiet Q")];
-        Assert.Equal((SpecialScripts.FollowUp, "Quiet Q"), (Next(players)!.Script!.Title, Next(players)!.Player.Name));
+        Assert.False(history.IsFollowUpDue("Early E@Odin", Now));
+        Assert.True(history.IsFollowUpDue("Quiet Q@Odin", Now));
         history.RecordAttempt("Quiet Q@Odin", SpecialScripts.FollowUp);
-        Assert.Null(Next(players));
+        Assert.False(history.IsFollowUpDue("Quiet Q@Odin", Now));
     }
 
     [Fact]
@@ -430,13 +365,10 @@ public class WorkflowTests
         Assert.False(history.MarkJoined("A A@Odin", Now));
         Assert.Equal(1, board.Scripts["Message 1"].Joins);
 
-        var shown = ProspectList.Build([], _ => false, history, Now);
-        Assert.Equal(SpecialScripts.Welcome, Next([.. shown])!.Script!.Title);
-        Assert.True(WelcomePost.Is(Next([.. shown])!.Script!));
-        Assert.Equal(Workflow.Welcome, Workflow.Current(history.Find("A A@Odin"), options.Scripts, options.Answers));
+        Assert.Single(ProspectList.Build([], _ => false, history, Now));
+        Assert.True(history.NeedsWelcome("A A@Odin", Now));
         history.RecordAttempt("A A@Odin", SpecialScripts.Welcome);
-        Assert.Null(Next([.. shown]));
-        Assert.Equal(Workflow.Finished, Workflow.Current(history.Find("A A@Odin"), options.Scripts, options.Answers));
+        Assert.False(history.NeedsWelcome("A A@Odin", Now));
     }
 
     [Fact]
@@ -490,15 +422,6 @@ public class WorkflowTests
     public void Recognises_joining(string message, bool expected) => Assert.Equal(expected, JoinMessage.Matches(message, "Ann Bee"));
 
     [Fact]
-    public void Do_not_contact_players_are_only_read()
-    {
-        Opened("A A");
-        history.SetDoNotContact("A A@Odin", true, Now);
-        history.RecordReply("A A@Odin", "actually yes", Now);
-        Assert.Equal(NextAction.Read, Next(Player("A A"))!.Action);
-    }
-
-    [Fact]
     public void Upgrading_counts_old_contacts_once()
     {
         history.Record("A A@Odin", ContactStatus.Contacted, "", Now);
@@ -512,55 +435,11 @@ public class WorkflowTests
     }
 
     [Fact]
-    public void Walks_through_every_step_and_ends_with_recruit()
-    {
-        var scripts = DefaultScripts.Create();
-        scripts.Add(new MessageTemplate { Title = "Extra", Text = "x", Step = 3 });
-        scripts.ForEach(x => x.Id = x.Title);
-        int Current(string name = "A A") => Workflow.Current(history.Find($"{name}@Odin"), scripts, options.Answers);
-        void Reply(string text) => history.RecordReply("A A@Odin", text, Now);
-        void Sent(string title)
-        {
-            history.RecordAttempt("A A@Odin", title, title);
-            history.RecordSent("A A@Odin", title, Now);
-        }
-
-        Assert.Equal(1, Current());
-        Opened("A A");
-        Assert.Equal(Workflow.AwaitingReply, Current());
-
-        // One version of step 1 is enough: the other one is not next.
-        Reply("tell me more");
-        Assert.Equal(2, Current());
-        Sent("More Info");
-        Assert.Equal(Workflow.AwaitingReply, Current());
-        Reply("do you have a house?");
-        Assert.Equal(Workflow.NeedsAnswer, Current());
-        Sent("Answer: House");
-        Assert.Equal(Workflow.AwaitingReply, Current());
-        Reply("cool, tell me more");
-        Assert.Equal(3, Current());
-        Sent("Extra");
-        Reply("tell me more");
-        Assert.Equal(Workflow.NeedsAnswer, Current());
-        Reply("ok sure");
-        Assert.Equal(Workflow.Recruit, Current());
-        history.Record("A A@Odin", ContactStatus.Invited, "", Now);
-        Assert.Equal(Workflow.Finished, Current());
-        history.Record("B B@Odin", ContactStatus.Contacted, "", Now);
-        Assert.Equal(2, Workflow.Next(history.Find("B B@Odin")!, scripts));
-    }
-
-    [Fact]
-    public void The_ai_decides_whether_the_next_step_fits()
+    public void The_ai_gets_the_next_message()
     {
         Opened("A A");
         history.RecordReply("A A@Odin", "do you have a house?", Now);
         var record = history.Find("A A@Odin")!;
-        (record.Draft, record.Meaning) = ("draft", ReplyTone.Interested);
-        Assert.Equal("More Info", Next(Player("A A"))!.Script!.Title);
-        record.Meaning = ReplyTone.Unclear;
-        Assert.Equal(SpecialScripts.AiReply, Next(Player("A A"))!.Script!.Title);
         Assert.Contains("prepared next message: hello", AiPrompt.Conversation("A A", record, "hello"));
     }
 
@@ -575,19 +454,6 @@ public class WorkflowTests
         var worst = new Prospect("B B", "Zodiark", ProspectKind.Returner, "", "", "TAG", PlayerActivity.Afk);
         Assert.Equal(10, ProspectScore.Of(worst, "Odin"));
         Assert.Contains("0 of 20  AFK.", ProspectScore.Explain(worst, "Odin"));
-    }
-
-    [Fact]
-    public void Versions_take_turns()
-    {
-        var scripts = DefaultScripts.Create();
-        scripts.ForEach(x => x.Id = x.Title);
-        string Pick() => Workflow.Pick(scripts, 1, board)!.Title;
-        Assert.Equal("Message 1", Pick());
-        board.CountSent("Message 1", 1);
-        Assert.Equal("Message 2", Pick());
-        board.CountSent("Message 2", 2);
-        Assert.Equal("Message 1", Pick());
     }
 
     [Fact]
@@ -654,15 +520,6 @@ public class WorkflowTests
     public void Tells_a_no_from_a_not_yet(string reply, ReplyTone tone) => Assert.Equal(tone, ReplyToneGuess.Guess(reply));
 
     [Fact]
-    public void A_missed_invite_is_offered_again()
-    {
-        Opened("A A");
-        history.Record("A A@Odin", ContactStatus.Invited, "", Now);
-        history.RecordReply("A A@Odin", "oh i missed it", Now);
-        Assert.Equal(NextAction.Recruit, Next(Player("A A"))!.Action);
-    }
-
-    [Fact]
     public void Upgrading_answers_keeps_written_text()
     {
         System.Collections.Generic.List<QuickAnswer> answers = [new() { Title = "House", Keywords = "house, pool", Text = "Yes, in Mist!" }];
@@ -680,6 +537,19 @@ public class WorkflowTests
             Assert.True(TellBuilder.TryBuild(answer.Text, "Abcdefghijklmn Opqrs", "Zalera Longname", out _, out var error), error);
     }
 
+    [Theory]
+    [InlineData("whats an fc?", "What is an FC?")]
+    [InlineData("no notification here", "How to accept")]
+    [InlineData("lol my cat is on the keyboard", "Anything else")]
+    [InlineData("do you have a house?", "Anything else")] // The house answer has no text yet.
+    public void Recommends_a_saved_answer_without_the_ai(string reply, string expected)
+    {
+        Opened("A A");
+        history.RecordReply("A A@Odin", reply, Now);
+        Assert.Equal(expected, Recommended.For(history.Find("A A@Odin")!, QuickAnswer.Defaults())!.Answer!.Title);
+        Assert.Null(Recommended.For(history.Find("A A@Odin")!, []));
+    }
+
     [Fact]
     public void An_ai_draft_is_offered_until_something_newer_arrives()
     {
@@ -687,11 +557,11 @@ public class WorkflowTests
         history.RecordReply("A A@Odin", "hmm tell me about the house", Now);
         var record = history.Find("A A@Odin")!;
         (record.Draft, record.Meaning) = ("Come see it!", ReplyTone.Question);
-        Assert.Equal((SpecialScripts.AiReply, "Come see it!"), (Next(Player("A A"))!.Script!.Title, Next(Player("A A"))!.Script!.Text));
+        Assert.Equal(new Recommended("Come see it!", null), Recommended.For(record, QuickAnswer.Defaults()));
 
         // The AI understands what the word lists do not.
         record.Meaning = ReplyTone.Yes;
-        Assert.Equal(NextAction.Recruit, Next(Player("A A"))!.Action);
+        Assert.Equal(ReplyTone.Yes, record.Tone);
 
         history.RecordReply("A A@Odin", "banana", Now);
         Assert.Equal((string.Empty, (ReplyTone?)null), (record.Draft, record.Meaning));
@@ -750,28 +620,6 @@ public class WorkflowTests
         return scripts;
     }
 
-    private static string Show(System.Collections.Generic.List<MessageTemplate> scripts) =>
-        string.Join(" ", scripts.Select(x => $"{x.Title.Replace("Message ", "M").Replace("More ", "")}{x.Step}{(x.OnlyNew ? "!" : "")}"));
-
-    [Fact]
-    public void Steps_can_be_dragged_anywhere()
-    {
-        var scripts = FourSteps();
-        MessageTemplate Get(string title) => scripts.Find(x => x.Title == title)!;
-        Workflow.Move(scripts, Get("D"), 2);
-        Assert.Equal("M11! M21! D2 Info3 C4 Extra0", Show(scripts));
-        Workflow.Move(scripts, Get("Message 2"), 3);
-        Assert.Equal("D1! Info2 M13 M23 C4 Extra0", Show(scripts));
-        Workflow.Move(scripts, Get("Extra"), int.MaxValue);
-        Assert.Equal("D1! Info2 M13 M23 C4 Extra5", Show(scripts));
-        Workflow.Remove(scripts, Get("D"));
-        Assert.Equal("Info1! M12 M22 C3 Extra4 D0", Show(scripts));
-        Workflow.Split(scripts, Get("Message 1"));
-        Assert.Equal("Info1! M22 M13 C4 Extra5 D0", Show(scripts));
-        Workflow.Join(scripts, Get("C"), 2);
-        Assert.Equal("Info1! M22 C2 M13 Extra4 D0", Show(scripts));
-    }
-
     [Fact]
     public void Moving_steps_never_repeats_a_message()
     {
@@ -782,7 +630,8 @@ public class WorkflowTests
         Assert.Equal(3, Workflow.Next(record, scripts));
 
         // More Info is now the last step, and they already got it.
-        Workflow.Move(scripts, scripts.Find(x => x.Title == "More Info")!, int.MaxValue);
+        scripts.Find(x => x.Title == "More Info")!.Step = 9;
+        Workflow.Tidy(scripts);
         Assert.Equal(Workflow.Recruit, Workflow.Next(record, scripts));
     }
 

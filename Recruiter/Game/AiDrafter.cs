@@ -60,6 +60,11 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
 
     public bool IsWriting(string key) => running != null && runningKey == key;
 
+    /// <summary>True while a draft for this player can still be expected.</summary>
+    public bool IsPending(string key) => IsWriting(key)
+        || (IsOn && !Failed && history.Find(key) is { Waiting: true, DoNotContact: false, Draft.Length: 0, LastReplyUtc: { } at } record
+            && DateTime.UtcNow - at <= MaxAge && !tried.Contains(IdOf(key, record)));
+
     /// <summary>Saves a key, encrypted for this Windows user, and tries it out right away.</summary>
     public void SetKey(string pasted)
     {
