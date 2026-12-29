@@ -959,3 +959,53 @@ public class InviteByHandTests
     public void How_to_accept_fits_in_one_tell_for_any_name() => Assert.True(
         TellBuilder.TryBuild(SpecialScripts.HowToAcceptText, "Abcdefghijklmn Opqrs", "Zalera Longname", out _, out var error), error);
 }
+
+public class GuideTests
+{
+    private static readonly DateTime Now = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    [Theory]
+    [InlineData(true, 0, 0, 0, 0, 0, "Searching")]
+    [InlineData(false, 0, 0, 0, 0, 0, "Press Find players")]
+    [InlineData(false, 9, 5, 0, 0, 0, "Click a player")]
+    [InlineData(false, 9, 0, 0, 0, 0, "Nobody new")]
+    [InlineData(false, 9, 5, 1, 0, 0, "1 person is waiting")]
+    [InlineData(false, 9, 5, 2, 0, 0, "2 people are waiting")]
+    [InlineData(false, 9, 5, 2, 1, 1, "Right-click them and choose Send Short Intro")]
+    [InlineData(false, 9, 5, 0, 3, 2, "Right-click any of them and choose Send Short Intro")]
+    [InlineData(false, 9, 5, 0, 3, 0, "Already contacted")]
+    public void Players_tab_says_what_to_do_next(bool searching, int found, int fresh, int waiting, int picked, int pickedFresh, string start) =>
+        Assert.StartsWith(start, Guide.Players("Short Intro", searching, found, fresh, waiting, (picked, pickedFresh)));
+
+    [Fact]
+    public void A_conversation_says_what_to_do_next_from_reply_to_welcome()
+    {
+        const string key = "Cat Dee@Odin";
+        var history = new ContactHistory([], new Scoreboard());
+        string Next(bool followUp = false) =>
+            Guide.Conversation("Cat Dee", history.Find(key), history.NeedsWelcome(key, Now), followUp);
+
+        history.Record(key, ContactStatus.Contacted, "hi", Now, "Short");
+        Assert.StartsWith("Nothing to do", Next());
+        Assert.Contains("Follow-up", Next(true));
+        history.RecordReply(key, "no thanks", Now);
+        Assert.Contains("Polite goodbye", Next());
+        history.RecordReply(key, "what level do I need?", Now);
+        Assert.Contains("Recommended response", Next());
+        history.RecordReply(key, "yes please", Now);
+        Assert.Contains("Invite to FC", Next());
+        history.Record(key, ContactStatus.Invited, "sent", Now, "Recruit");
+        history.MarkAnswered(key);
+        Assert.Contains("How to accept", Next());
+        Assert.True(history.MarkJoined(key, Now));
+        Assert.Contains("Welcome in FC chat", Next());
+    }
+
+    [Fact]
+    public void Talking_says_what_to_do_when_no_conversation_is_open()
+    {
+        Assert.StartsWith("Nobody here yet", Guide.Talking(0, 0));
+        Assert.StartsWith("Click a name", Guide.Talking(3, 0));
+        Assert.StartsWith("Right-click any", Guide.Talking(3, 2));
+    }
+}

@@ -45,9 +45,11 @@ public sealed class Plugin : IDalamudPlugin
         ai = new AiDrafter(config, history);
         var messages = new MessagePanel(config, history, search, sender, inviter);
         var toolsWindow = new ToolsWindow(config, history, ai);
-        mainWindow = new MainWindow(config, history, search, sender, inviter, joins, ai, messages, toolsWindow);
+        var guide = new GuideWindow();
+        mainWindow = new MainWindow(config, history, search, sender, inviter, joins, ai, messages, toolsWindow, guide);
         windows.AddWindow(mainWindow);
         windows.AddWindow(toolsWindow);
+        windows.AddWindow(guide);
 
         Commands.AddHandler(CommandName, new CommandInfo(OnCommand)
         {

@@ -20,6 +20,9 @@ public sealed class Configuration : IPluginConfiguration
 
     public bool ReplyGlow { get; set; } = true;
 
+    /// <summary>The instructions opened by themselves once.</summary>
+    public bool GuideShown { get; set; }
+
     /// <summary>Sent right after a Free Company invite.</summary>
     public string InviteMessage { get; set; } =
         "Hi {first}, I just sent your Free Company invite! Click the small notification at the bottom right of your screen, then accept. On controller, press the touchpad/Select until the cursor is on it, then confirm. Missed it? It expires in about 5 minutes, so just reply here and I'll send a new one. Or right-click my character, choose View Company Profile, then Submit Application. Welcome!";

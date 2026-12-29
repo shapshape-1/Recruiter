@@ -60,7 +60,7 @@ public sealed class MainWindow : Window
     private (string Key, DateTime Utc) shownChat;
 
     public MainWindow(Configuration config, ContactHistory history, PlayerSearch search, MessageSender sender,
-        CompanyInviter inviter, JoinTracker joins, AiDrafter ai, MessagePanel messages, ToolsWindow toolsWindow)
+        CompanyInviter inviter, JoinTracker joins, AiDrafter ai, MessagePanel messages, ToolsWindow toolsWindow, GuideWindow guide)
         : base("Recruiter###RecruiterMain")
     {
         this.config = config;
@@ -73,12 +73,15 @@ public sealed class MainWindow : Window
         this.messages = messages;
         messages.Sent += players => Follow(players.Count == 1 ? players[0] : null);
         this.toolsWindow = toolsWindow;
+        this.guide = guide;
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(860, 760),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue),
         };
     }
+
+    private readonly GuideWindow guide;
 
     private Selection selection => talking ? talkSelection : playerSelection;
 
@@ -93,6 +96,12 @@ public sealed class MainWindow : Window
         SortByFit();
         if (history.WaitingCount > 0)
             openTab = true;
+
+        // Once, so nobody has to find the button first.
+        if (config.GuideShown)
+            return;
+        guide.IsOpen = config.GuideShown = true;
+        config.Save();
     }
 
     private void SortByFit()
@@ -156,6 +165,7 @@ public sealed class MainWindow : Window
 
         // While talking, the conversation shows without selecting anyone.
         var reading = talking ? player : chosen;
+        DrawNext(visible, reading);
         var chat = reading == null ? null : history.Find(reading.Key)?.Chat;
         if (chat?.Count == 0)
             chat = null;
@@ -167,6 +177,39 @@ public sealed class MainWindow : Window
         if (reading != null)
             DrawBox(reading);
         DrawFooter();
+    }
+
+    /// <summary>Always says what to do now, so nobody has to know the steps.</summary>
+    private void DrawNext(List<Prospect> visible, Prospect? reading)
+    {
+        bool IsFresh(Prospect p) => !p.IsTrial && !history.WasContacted(p.Key);
+        var text = !talking
+            ? Guide.Players(config.Messages.Find(m => m.OnlyNew && m.Text.Trim().Length > 0)?.Title ?? string.Empty, search.IsRunning,
+                search.Results.Count, visible.Count(IsFresh), history.WaitingCount, (selectedPlayers.Count, selectedPlayers.Count(IsFresh)))
+            : reading != null
+                ? Guide.Conversation(reading.Name, history.Find(reading.Key), history.NeedsWelcome(reading.Key, DateTime.UtcNow), IsFollowUp(reading))
+                : Guide.Talking(visible.Count, selectedPlayers.Count);
+        ImGui.TextColored(Theme.Blue, "Next:");
+        ImGui.SameLine();
+        ImGui.TextWrapped(text);
+    }
+
+    /// <summary>Says what the menu item above does, also while it is greyed out.</summary>
+    private static void Explain(string text)
+    {
+        if (!ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            return;
+        using var tooltip = ImRaii.Tooltip();
+        using var wrap = ImRaii.TextWrapPos(400 * ImGuiHelpers.GlobalScale);
+        ImGui.TextUnformatted(text);
+    }
+
+    /// <summary>A menu item with an explanation.</summary>
+    private static bool Item(string label, string help, bool enabled = true)
+    {
+        var clicked = ImGui.MenuItem(label, string.Empty, false, enabled);
+        Explain(help);
+        return clicked;
     }
 
     private void DrawTabs(int playerCount, int talkCount, int followUps)
@@ -304,6 +347,9 @@ public sealed class MainWindow : Window
         if (ImGui.Button("AI, answers and more"))
             toolsWindow.Toggle();
         ImGui.SameLine();
+        if (ImGui.Button("How to use"))
+            guide.Toggle();
+        ImGui.SameLine();
         DrawSearchStatus();
 
     }
@@ -313,8 +359,6 @@ public sealed class MainWindow : Window
         if (talking)
         {
             DrawGlowBox();
-            ImGui.SameLine();
-            ImGui.TextDisabled("Right-click a player to invite them to your FC or welcome them.");
             return;
         }
 
@@ -499,21 +543,21 @@ public sealed class MainWindow : Window
         messages.DrawItems([player]);
         DrawEditMenu();
         ImGui.Separator();
-        if (record != null && (history.IsTalking(player.Key, DateTime.UtcNow) || IsFollowUp(player)) && ImGui.MenuItem("Done talking"))
+        if (record != null && (history.IsTalking(player.Key, DateTime.UtcNow) || IsFollowUp(player)) && Item("Done talking", Guide.DoneTalking))
             Change([player], p => history.CloseTalk(p.Key));
-        if ((record == null || record.Status == ContactStatus.Unconfirmed) && ImGui.MenuItem("Mark as contacted"))
+        if ((record == null || record.Status == ContactStatus.Unconfirmed) && Item("Mark as contacted", Guide.MarkContacted))
             Change([player], MarkContacted);
-        if (record?.Waiting == true && ImGui.MenuItem("Mark reply as answered"))
+        if (record?.Waiting == true && Item("Mark reply as answered", Guide.MarkAnswered))
             Change([player], p => history.MarkAnswered(p.Key));
 
         // Also for invites the plugin did not see being accepted.
-        if (record is { Status: not ContactStatus.Joined } && ImGui.MenuItem("Mark as joined"))
+        if (record is { Status: not ContactStatus.Joined } && Item("Mark as joined", Guide.MarkJoined))
             joins.MarkJoined(player.Key);
 
         var blocked = record?.DoNotContact == true;
-        if (ImGui.MenuItem(blocked ? "Allow contact again" : "Do not contact"))
+        if (Item(blocked ? "Allow contact again" : "Do not contact", blocked ? Guide.AllowContact : Guide.DoNotContact))
             Change([player], p => history.SetDoNotContact(p.Key, !blocked, DateTime.UtcNow));
-        if (record != null && !blocked && ImGui.MenuItem("Mark as not contacted"))
+        if (record != null && !blocked && Item("Mark as not contacted", Guide.Forget))
             Change([player], p => history.Forget(p.Key));
     }
 
@@ -529,19 +573,19 @@ public sealed class MainWindow : Window
         ImGui.Separator();
         var now = DateTime.UtcNow;
         var open = players.FindAll(p => history.IsTalking(p.Key, now) || IsFollowUp(p));
-        if (open.Count > 0 && ImGui.MenuItem($"Done talking ({open.Count})"))
+        if (open.Count > 0 && Item($"Done talking ({open.Count})", Guide.DoneTalking))
             Change(open, p => history.CloseTalk(p.Key));
         var fresh = players.FindAll(p => history.Find(p.Key) is null or { Status: ContactStatus.Unconfirmed });
-        if (fresh.Count > 0 && ImGui.MenuItem($"Mark as contacted ({fresh.Count})"))
+        if (fresh.Count > 0 && Item($"Mark as contacted ({fresh.Count})", Guide.MarkContacted))
             Change(fresh, MarkContacted);
         var allowed = players.FindAll(p => !history.IsDoNotContact(p.Key));
-        if (allowed.Count > 0 && ImGui.MenuItem($"Do not contact ({allowed.Count})"))
+        if (allowed.Count > 0 && Item($"Do not contact ({allowed.Count})", Guide.DoNotContact))
             Change(allowed, p => history.SetDoNotContact(p.Key, true, now));
         var blocked = players.FindAll(p => history.IsDoNotContact(p.Key));
-        if (blocked.Count > 0 && ImGui.MenuItem($"Allow contact again ({blocked.Count})"))
+        if (blocked.Count > 0 && Item($"Allow contact again ({blocked.Count})", Guide.AllowContact))
             Change(blocked, p => history.SetDoNotContact(p.Key, false, now));
         var known = allowed.FindAll(p => history.Find(p.Key) != null);
-        if (known.Count > 0 && ImGui.MenuItem($"Mark as not contacted ({known.Count})"))
+        if (known.Count > 0 && Item($"Mark as not contacted ({known.Count})", Guide.Forget))
             Change(known, p => history.Forget(p.Key));
         ImGui.TextDisabled("Invites go out one at a time.");
     }
@@ -573,10 +617,10 @@ public sealed class MainWindow : Window
             ImGui.TextUnformatted($"{player.Name} said: {record!.LastReply}");
             if (!ai.IsPending(player.Key) && Recommended.For(record, config.Answers) is { } offer)
                 ImGui.TextUnformatted($"\nSuggested: {TellBuilder.Fill(offer.Text, player.Name, player.World)}");
-            ImGui.TextDisabled("Click to put it in the box at the bottom. Edit it there and press Enter to send it.");
+            ImGui.TextDisabled(Guide.Recommended);
         }
 
-        if (ready && record!.Draft.Length > 0 && ImGui.MenuItem("Write another response"))
+        if (ready && record!.Draft.Length > 0 && Item("Write another response", Guide.Rewrite))
         {
             ai.Redo(player.Key);
             Want(player);
@@ -649,7 +693,7 @@ public sealed class MainWindow : Window
             : player.World != HomeWorld ? $"they are from {player.World}"
             : string.Empty;
         var invite = record?.Status == ContactStatus.Invited ? "Invite to FC again" : "Invite to FC";
-        if (ImGui.MenuItem(problem.Length > 0 ? $"{invite} ({problem})" : invite, string.Empty, false, problem.Length == 0))
+        if (Item(problem.Length > 0 ? $"{invite} ({problem})" : invite, Guide.Invite, problem.Length == 0))
         {
             // Marks them as invited by itself, once the game has sent the invite.
             inviter.ClearStatus();
@@ -664,7 +708,7 @@ public sealed class MainWindow : Window
             : config.WelcomeText.Trim().Length == 0 ? "the message is empty"
             : string.Empty;
         var welcome = record?.SentScripts.Contains(SpecialScripts.Welcome) == true ? "Welcome in FC chat again" : "Welcome in FC chat";
-        if (ImGui.MenuItem(problem.Length > 0 ? $"{welcome} ({problem})" : welcome, string.Empty, false, problem.Length == 0))
+        if (Item(problem.Length > 0 ? $"{welcome} ({problem})" : welcome, Guide.Welcome, problem.Length == 0))
         {
             // Welcoming someone means they are in, even when the game's announcement was missed.
             history.MarkJoined(player.Key, DateTime.UtcNow);
@@ -736,8 +780,6 @@ public sealed class MainWindow : Window
             ImGui.TextColored(Theme.Blue, "The AI is writing a reply...");
         else if (record?.Waiting == true && ai is { IsOn: true, Failed: true })
             ImGui.TextColored(Theme.Amber, ai.Status);
-        else if (record is { Waiting: true, Tone: ReplyTone.Yes, Status: not (ContactStatus.Invited or ContactStatus.Joined) })
-            ImGui.TextColored(Theme.Green, $"That sounds like a yes! Right-click {player.Name} to invite them.");
         else
             ImGui.TextDisabled($"To {player.Name}. Press Enter to send.");
 
@@ -799,6 +841,6 @@ public sealed class MainWindow : Window
         else if (sender.Status.Length > 0)
             ImGui.TextUnformatted(sender.Status);
         else
-            ImGui.TextDisabled("Right-click a player for everything. Shift+click or Ctrl+click to select several first.");
+            ImGui.TextDisabled("Nothing is sent until you choose it.");
     }
 }

@@ -13,6 +13,8 @@ The GitHub repository must be public, or Dalamud cannot download from it.
 
 ## Use
 
+The **Next** line above the list always says what to do now. **How to use** opens the steps, what the colors and labels mean, what each right-click item does, and fixes for common problems. It opens by itself the first time. Hover over a right-click item to see what it does.
+
 1. Type `/recruit`, then press **Find players**. If nothing comes back, search in the game's Player Search window and the players show up in Recruiter by themselves.
    It searches every zone. The game returns at most 200 players at a time, so on a busy world it repeats the search by level and job, which can take a few minutes.
    A name left in the Player Search window is cleared first.
