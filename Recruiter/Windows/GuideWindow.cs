@@ -20,7 +20,8 @@ public sealed class GuideWindow : Window
         ("Your turn", Theme.Lavender, "They replied and are waiting for you."),
         ("Their turn", new Vector4(0.6f, 0.6f, 0.6f, 1f), "You answered. Nothing to do."),
         ("Follow up?", Theme.Amber, "No answer for a day or more. You can send one follow-up."),
-        ("Invited", Theme.Blue, "You sent the Free Company invite. They become Recruited when they join."),
+        ("Invited", Theme.Blue, "You sent the Free Company invite. Now they have to accept it."),
+        ("Joined! Welcome them", Theme.Blue, "They are in. Say hello in FC chat and they leave Talking."),
         ("Recruited", Theme.Blue, "They are in your FC. Nothing left to do."),
     ];
 

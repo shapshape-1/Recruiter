@@ -8,14 +8,14 @@ public static class Guide
     public const string Recommended = "Puts a suggested answer in the box at the bottom. Edit it there and press Enter to send it.";
     public const string Rewrite = "Asks the AI for a different answer. This uses a little API credit.";
     public const string SavedAnswers = "Your own ready answers. The one you pick goes in the box at the bottom to edit first.";
-    public const string Invite = "Sends the Free Company invite, then a message that explains how to accept it. They are marked as invited and leave Talking.";
-    public const string Welcome = "Posts your welcome message in Free Company chat, where everyone can see it. Use it after they join.";
+    public const string Invite = "Sends the Free Company invite, then a message that explains how to accept it. They stay on Talking until you welcome them.";
+    public const string Welcome = "Posts your welcome message in Free Company chat, where everyone can see it. Use it after they join. It also takes them off Talking.";
     public const string DoneTalking = "Takes them off Talking for now. They come back when they write again.";
     public const string DoNotContact = "For a no. Recruiter will not message or invite them, and they stay off Talking.";
     public const string AllowContact = "Undoes Do not contact.";
     public const string MarkContacted = "For someone you reached out to in another way. Nothing is sent.";
     public const string MarkAnswered = "Stops the flashing without sending anything.";
-    public const string MarkJoined = "They are in your FC. They leave Talking and get no more recruiting messages. This is usually automatic after an invite.";
+    public const string MarkJoined = "They are in your FC. They leave Talking and get no more recruiting messages. Welcome in FC chat does this too.";
     public const string Forget = "Erases everything saved about them, including the conversation. Recruiter treats them as new.";
 
     public static readonly string[] Steps =
@@ -25,8 +25,8 @@ public static class Guide
         "Right-click any of them and choose an intro to send. It goes to everyone you picked who was not contacted before, one every 4 seconds.",
         "Wait for replies. Anyone who answers moves to the Talking tab, which lights up.",
         "On Talking, right-click them and choose Recommended response. Change it if you like, then press Enter to send it. You can also just type your own.",
-        "When they say yes, right-click them and choose Invite to FC. They leave Talking by themselves. If they write that they don't know how to accept, they come back, and you can choose Send How to accept the invite.",
-        "When they join, Recruiter marks them as recruited and shows a button above the list to welcome them in FC chat.",
+        "When they say yes, right-click them and choose Invite to FC. If they don't know how to accept, choose Send How to accept the invite.",
+        "When they join, press Welcome in FC chat above the list. That marks them as recruited and takes them off Talking.",
         "If they say no, choose Send Polite goodbye first, then Do not contact.",
     ];
 
@@ -88,14 +88,16 @@ public static class Guide
         : "These are from your latest search and everyone you contacted, whatever the filters hide. Right-click a name for options.";
 
     /// <summary>What to do now for one conversation.</summary>
-    public static string Conversation(string name, ContactRecord? record, bool followUp) => record switch
+    public static string Conversation(string name, ContactRecord? record, bool needsWelcome, bool followUp) => record switch
     {
         { Waiting: true, Tone: ReplyTone.Yes, Status: not (ContactStatus.Invited or ContactStatus.Joined) } =>
             $"That sounds like a yes! Right-click {name} and choose Invite to FC.",
         { Waiting: true, Tone: ReplyTone.No } =>
             $"That sounds like a no. Right-click {name} and choose Send Polite goodbye, then Do not contact.",
         { Waiting: true } => $"{name} is waiting. Right-click them and choose Recommended response, or type your own below.",
+        _ when needsWelcome => $"{name} joined! Press Welcome in FC chat, and they leave this list.",
         _ when followUp => $"{name} never answered. Right-click them and choose Send Follow-up, or More and then Done talking.",
+        { Status: ContactStatus.Invited } => $"Wait for {name} to accept, then right-click them and choose Welcome in FC chat. If they are stuck, choose Send How to accept the invite.",
         _ => $"Nothing to do until {name} writes back.",
     };
 

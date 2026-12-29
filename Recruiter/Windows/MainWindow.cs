@@ -190,14 +190,14 @@ public sealed class MainWindow : Window
             ? Guide.Players(config.Messages.Find(m => m.OnlyNew && m.Text.Trim().Length > 0)?.Title ?? string.Empty, search.IsRunning,
                 search.Results.Count, visible.Count(IsFresh), history.WaitingCount, (selectedPlayers.Count, selectedPlayers.Count(IsFresh)))
             : reading != null
-                ? Guide.Conversation(reading.Name, history.Find(reading.Key), IsFollowUp(reading))
+                ? Guide.Conversation(reading.Name, history.Find(reading.Key), history.NeedsWelcome(reading.Key, DateTime.UtcNow), IsFollowUp(reading))
                 : Guide.Talking(visible.Count, selectedPlayers.Count);
         ImGui.TextColored(Theme.Blue, "Next:");
         ImGui.SameLine();
         ImGui.TextWrapped(text);
     }
 
-    /// <summary>New members are on neither tab, so their welcome waits here. Only shown when there is one.</summary>
+    /// <summary>The last step for a new member, on both tabs. Only shown when there is one.</summary>
     private void DrawWelcome(DateTime now)
     {
         if (config.WelcomeText.Trim().Length == 0 || history.ToWelcome(now).FirstOrDefault() is not { } key)
@@ -311,6 +311,8 @@ public sealed class MainWindow : Window
             return ("Do not contact", Theme.Red);
         if (record?.Shared == true && record.Script.Length == 0 && record.Status == ContactStatus.Contacted)
             return ("Yes (other officer)", Theme.Red);
+        if (history.NeedsWelcome(player.Key, DateTime.UtcNow))
+            return ("Joined! Welcome them", Theme.Blue);
         if (history.IsFollowUpDue(player.Key, DateTime.UtcNow))
             return (talking ? "Follow up?" : "Yes, follow up?", Theme.Amber);
         if (talking && record is { Status: ContactStatus.Contacted })

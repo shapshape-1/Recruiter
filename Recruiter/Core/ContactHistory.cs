@@ -314,8 +314,8 @@ public sealed class ContactHistory
     public bool IsWaiting(string key) => records.TryGetValue(key, out var record) && record.Waiting;
 
     /// <summary>
-    /// They replied and something happened in the last week. An invite ends it, and a new reply starts it again.
-    /// Players who only got a message are not there yet.
+    /// They replied or were invited, and something happened in the last week. The welcome ends it, and a new reply
+    /// starts it again. Players who only got a message are not there yet.
     /// </summary>
     public bool IsTalking(string key, DateTime utcNow) => records.TryGetValue(key, out var r) && IsTalking(r, utcNow);
 
@@ -326,8 +326,11 @@ public sealed class ContactHistory
         if (r.Waiting)
             return true;
 
-        // An invite ends the conversation. Only a new tell from them brings them back.
-        if (r.DoNotContact || r.Closed || r.LastReplyUtc == null || r.Status is ContactStatus.Invited or ContactStatus.Joined)
+        if (r.DoNotContact || r.Closed || (r.LastReplyUtc == null && r.Status is not (ContactStatus.Invited or ContactStatus.Joined)))
+            return false;
+
+        // The welcome ends it. After that, only a new tell from them brings them back.
+        if (r.Status == ContactStatus.Joined && !NeedsWelcome(r, utcNow))
             return false;
         return utcNow - LastActivity(r) <= TalkingFor;
     }
