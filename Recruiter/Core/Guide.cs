@@ -15,7 +15,7 @@ public static class Guide
     public const string AllowContact = "Undoes Do not contact.";
     public const string MarkContacted = "For someone you reached out to in another way. Nothing is sent.";
     public const string MarkAnswered = "Stops the flashing without sending anything.";
-    public const string MarkJoined = "For someone who joined without Recruiter noticing.";
+    public const string MarkJoined = "For someone who is in your FC. They leave Talking, group messages skip them, and you can still find them by name.";
     public const string Forget = "Erases everything saved about them, including the conversation. Recruiter treats them as new.";
 
     public static readonly string[] Steps =
@@ -26,7 +26,7 @@ public static class Guide
         "Wait for replies. Anyone who answers moves to the Talking tab, which lights up.",
         "On Talking, right-click them and choose Recommended response. Change it if you like, then press Enter to send it. You can also just type your own.",
         "When they say yes, right-click them and choose Invite to FC. If they don't know how to accept, choose Send How to accept the invite.",
-        "Once they join, right-click them and choose Welcome in FC chat.",
+        "Once they join, right-click them and choose Welcome in FC chat. They are marked as recruited and leave Talking.",
         "If they say no, choose Send Polite goodbye first, then Do not contact.",
     ];
 
@@ -43,14 +43,14 @@ public static class Guide
         ("Do not contact", DoNotContact),
         ("Mark as contacted", MarkContacted),
         ("Mark reply as answered", MarkAnswered),
-        ("Mark as joined", MarkJoined),
+        ("Mark as recruited", MarkJoined),
         ("Mark as not contacted", Forget),
     ];
 
     public static readonly (string Problem, string Fix)[] Problems =
     [
         ("The list is empty", "Uncheck a filter above the list, or press Refresh. People you already contacted are hidden until you uncheck Hide contacted and free trial."),
-        ("Someone I messaged disappeared", "They are only hidden. They show up on Talking when they reply, or as Follow up? after a day if they are online when you search."),
+        ("Someone I messaged disappeared", "They are only hidden. Type their name in Find someone by name on the Players tab. They also show up on Talking when they reply, or as Follow up? after a day if they are online when you search."),
         ("It says Unconfirmed", "The game did not show your message going out. They may be offline, busy or in a duty. To try again, right-click them, choose Mark as not contacted, then send it."),
         ("Invite to FC did not work", "Invite them by hand within 3 minutes. Recruiter still marks them and sends the instructions. They must be online and from your home world, and your rank must be allowed to invite."),
         ("Suggested answers are off", "Fill in FC FAQ under AI, answers and more. The AI only knows what you write there. Try it on the AI replies tab lets you practice and correct it."),
@@ -82,6 +82,11 @@ public static class Guide
             : $"Click a player, or Shift+click to pick several. Then right-click and {send}.";
     }
 
+    /// <summary>For the box that finds someone by name.</summary>
+    public static string Finding(string name, int shown) => shown == 0
+        ? $"Nobody named \"{name.Trim()}\" in your latest search or among the people you contacted."
+        : "These are from your latest search and everyone you contacted, whatever the filters hide. Right-click a name for options.";
+
     /// <summary>What to do now for one conversation.</summary>
     public static string Conversation(string name, ContactRecord? record, bool needsWelcome, bool followUp) => record switch
     {
@@ -92,7 +97,7 @@ public static class Guide
         { Waiting: true } => $"{name} is waiting. Right-click them and choose Recommended response, or type your own below.",
         _ when needsWelcome => $"{name} joined! Right-click them and choose Welcome in FC chat.",
         _ when followUp => $"{name} never answered. Right-click them and choose Send Follow-up, or Done talking.",
-        { Status: ContactStatus.Joined } => $"{name} is in! If you have nothing more to say, right-click them and choose Done talking.",
+        { Status: ContactStatus.Joined } => $"{name} is recruited. Nothing left to do.",
         { Status: ContactStatus.Invited } => $"Wait for {name} to accept. If they are stuck, right-click them and choose Send How to accept the invite.",
         _ => $"Nothing to do until {name} writes back.",
     };

@@ -46,7 +46,7 @@ public sealed class Plugin : IDalamudPlugin
         var messages = new MessagePanel(config, history, search, sender, inviter);
         var toolsWindow = new ToolsWindow(config, history, ai);
         var guide = new GuideWindow();
-        mainWindow = new MainWindow(config, history, search, sender, inviter, joins, ai, messages, toolsWindow, guide);
+        mainWindow = new MainWindow(config, history, search, sender, inviter, ai, messages, toolsWindow, guide);
         windows.AddWindow(mainWindow);
         windows.AddWindow(toolsWindow);
         windows.AddWindow(guide);

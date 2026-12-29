@@ -97,11 +97,13 @@ public sealed class MessagePanel(
     private (List<Prospect> To, string Problem) Check(string id, List<Prospect> players)
     {
         var script = config.Messages.Find(s => s.Id == id);
-        var to = players.FindAll(p => !history.IsDoNotContact(p.Key) && !(script?.OnlyNew == true && history.WasContacted(p.Key))
+
+        // Members are skipped in a group, but can still be messaged one by one.
+        var to = players.FindAll(p => !history.IsDoNotContact(p.Key) && !(players.Count > 1 && history.IsRecruited(p.Key)) && !(script?.OnlyNew == true && history.WasContacted(p.Key))
             && (id != SpecialScripts.Goodbye || history.WasContacted(p.Key)));
         var problem = IsBusy ? "wait until the current search or message is done"
             : TextOf(id).Trim().Length == 0 ? "this message is empty"
-            : to.Count == 0 ? "already contacted, or marked do not contact"
+            : to.Count == 0 ? "already contacted, recruited, or marked do not contact"
             : string.Empty;
         return (to, problem);
     }

@@ -22,6 +22,7 @@ public sealed class GuideWindow : Window
         ("Follow up?", Theme.Amber, "No answer for a day or more. You can send one follow-up."),
         ("Invited", Theme.Blue, "They have your Free Company invite."),
         ("Joined! Welcome them", Theme.Blue, "They are in. Say hello in FC chat."),
+        ("Recruited", Theme.Blue, "They are in your FC. Nothing left to do."),
     ];
 
     public GuideWindow()

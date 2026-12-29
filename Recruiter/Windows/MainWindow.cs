@@ -20,7 +20,6 @@ public sealed class MainWindow : Window
     private readonly PlayerSearch search;
     private readonly MessageSender sender;
     private readonly CompanyInviter inviter;
-    private readonly JoinTracker joins;
     private readonly AiDrafter ai;
     private readonly MessagePanel messages;
     private readonly ToolsWindow toolsWindow;
@@ -55,12 +54,13 @@ public sealed class MainWindow : Window
     private int tableNumber;
     private Prospect? following;
     private bool hideContacted;
+    private string find = string.Empty;
     private bool hideInCompany;
     private bool homeWorldOnly;
     private (string Key, DateTime Utc) shownChat;
 
     public MainWindow(Configuration config, ContactHistory history, PlayerSearch search, MessageSender sender,
-        CompanyInviter inviter, JoinTracker joins, AiDrafter ai, MessagePanel messages, ToolsWindow toolsWindow, GuideWindow guide)
+        CompanyInviter inviter, AiDrafter ai, MessagePanel messages, ToolsWindow toolsWindow, GuideWindow guide)
         : base("Recruiter###RecruiterMain")
     {
         this.config = config;
@@ -68,7 +68,6 @@ public sealed class MainWindow : Window
         this.search = search;
         this.sender = sender;
         this.inviter = inviter;
-        this.joins = joins;
         this.ai = ai;
         this.messages = messages;
         messages.Sent += players => Follow(players.Count == 1 ? players[0] : null);
@@ -93,6 +92,7 @@ public sealed class MainWindow : Window
     public override void OnOpen()
     {
         hideContacted = hideInCompany = homeWorldOnly = true;
+        find = string.Empty;
         SortByFit();
         if (history.WaitingCount > 0)
             openTab = true;
@@ -147,7 +147,8 @@ public sealed class MainWindow : Window
         if (following != null && talks.Exists(p => p.Key == following.Key) != talking)
             following = null;
 
-        var players = everyone.Except(talks);
+        var finding = !talking && find.Trim().Length > 0;
+        var players = finding ? ProspectList.Find(search.Results, history, find) : everyone.Except(talks);
         var sorted = ProspectSort.Sort(players, sortColumn, sortDescending,
             p => Describe(p).Label, p => history.Find(p.Key)?.LastReply ?? string.Empty,
             p => ProspectScore.Of(p, HomeWorld));
@@ -183,7 +184,8 @@ public sealed class MainWindow : Window
     private void DrawNext(List<Prospect> visible, Prospect? reading)
     {
         bool IsFresh(Prospect p) => !p.IsTrial && !history.WasContacted(p.Key);
-        var text = !talking
+        var text = !talking && find.Trim().Length > 0 && !selectedPlayers.Exists(IsFresh) ? Guide.Finding(find, visible.Count)
+            : !talking
             ? Guide.Players(config.Messages.Find(m => m.OnlyNew && m.Text.Trim().Length > 0)?.Title ?? string.Empty, search.IsRunning,
                 search.Results.Count, visible.Count(IsFresh), history.WaitingCount, (selectedPlayers.Count, selectedPlayers.Count(IsFresh)))
             : reading != null
@@ -272,7 +274,7 @@ public sealed class MainWindow : Window
     private (string Label, Vector4 Color) Describe(Prospect player)
     {
         var record = history.Find(player.Key);
-        if (talking && record is { Waiting: true })
+        if (record is { Waiting: true })
             return ("Your turn", Theme.Lavender);
         if (record?.DoNotContact == true)
             return ("Do not contact", Theme.Red);
@@ -287,7 +289,7 @@ public sealed class MainWindow : Window
         return record?.Status switch
         {
             null => ("No", Theme.Green),
-            ContactStatus.Joined => ("Joined!", Theme.Blue),
+            ContactStatus.Joined => ("Recruited", Theme.Blue),
             ContactStatus.Contacted => (record.Script.Length > 0 ? $"Yes ({record.Script})" : "Yes", Theme.Red),
             ContactStatus.Invited => ("Invited", Theme.Blue),
             _ => ("Unconfirmed", Theme.Amber),
@@ -360,6 +362,17 @@ public sealed class MainWindow : Window
         {
             DrawGlowBox();
             return;
+        }
+
+        ImGui.SetNextItemWidth(260 * ImGuiHelpers.GlobalScale);
+        ImGui.InputTextWithHint("##find", "Find someone by name", ref find, 40);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Looks through your latest search and everyone you ever contacted.\nThe filters do not apply.");
+        if (find.Length > 0)
+        {
+            ImGui.SameLine();
+            if (ImGui.Button("Clear"))
+                find = string.Empty;
         }
 
         ImGui.Checkbox("Hide contacted and free trial", ref hideContacted);
@@ -550,9 +563,10 @@ public sealed class MainWindow : Window
         if (record?.Waiting == true && Item("Mark reply as answered", Guide.MarkAnswered))
             Change([player], p => history.MarkAnswered(p.Key));
 
-        // Also for invites the plugin did not see being accepted.
-        if (record is { Status: not ContactStatus.Joined } && Item("Mark as joined", Guide.MarkJoined))
-            joins.MarkJoined(player.Key);
+        // Also for members who still show up as someone to welcome, or who were marked do not contact.
+        if ((record is not { Status: ContactStatus.Joined, DoNotContact: false } || history.IsTalking(player.Key, DateTime.UtcNow))
+            && Item("Mark as recruited", Guide.MarkJoined))
+            Change([player], p => history.MarkRecruited(p.Key, DateTime.UtcNow));
 
         var blocked = record?.DoNotContact == true;
         if (Item(blocked ? "Allow contact again" : "Do not contact", blocked ? Guide.AllowContact : Guide.DoNotContact))
@@ -578,6 +592,9 @@ public sealed class MainWindow : Window
         var fresh = players.FindAll(p => history.Find(p.Key) is null or { Status: ContactStatus.Unconfirmed });
         if (fresh.Count > 0 && Item($"Mark as contacted ({fresh.Count})", Guide.MarkContacted))
             Change(fresh, MarkContacted);
+        var recruits = players.FindAll(p => !history.IsRecruited(p.Key) || history.IsDoNotContact(p.Key) || history.IsTalking(p.Key, now));
+        if (recruits.Count > 0 && Item($"Mark as recruited ({recruits.Count})", Guide.MarkJoined))
+            Change(recruits, p => history.MarkRecruited(p.Key, now));
         var allowed = players.FindAll(p => !history.IsDoNotContact(p.Key));
         if (allowed.Count > 0 && Item($"Do not contact ({allowed.Count})", Guide.DoNotContact))
             Change(allowed, p => history.SetDoNotContact(p.Key, true, now));
@@ -688,7 +705,7 @@ public sealed class MainWindow : Window
     {
         var problem = IsBusy ? "wait until the current search or message is done"
             : record?.DoNotContact == true ? "marked do not contact"
-            : record?.Status == ContactStatus.Joined ? "already joined"
+            : record?.Status == ContactStatus.Joined ? "already recruited"
             : player.IsTrial ? "free trial players cannot join"
             : player.World != HomeWorld ? $"they are from {player.World}"
             : string.Empty;

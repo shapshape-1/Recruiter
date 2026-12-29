@@ -869,6 +869,41 @@ public class TalkingTests
     }
 
     [Fact]
+    public void Recruited_players_are_done_until_they_write()
+    {
+        history.Record("A A@Odin", ContactStatus.Contacted, "hi", Now, "Short");
+        history.RecordReply("A A@Odin", "sure", Now);
+        history.SetDoNotContact("A A@Odin", true, Now);
+        history.MarkRecruited("A A@Odin", Now);
+        Assert.True(history.IsRecruited("A A@Odin"));
+        Assert.False(history.IsDoNotContact("A A@Odin"));
+        Assert.False(history.NeedsWelcome("A A@Odin", Now));
+        Assert.False(Talking("A A@Odin"));
+        history.RecordReply("A A@Odin", "where is the house?", Now);
+        Assert.True(Talking("A A@Odin"));
+
+        // Someone who was never contacted, and a member noticed by the game who then gets a welcome.
+        history.MarkRecruited("B B@Odin", Now);
+        Assert.True(history.IsRecruited("B B@Odin"));
+        history.Record("C C@Odin", ContactStatus.Invited, "", Now);
+        history.MarkJoined("C C@Odin", Now);
+        Assert.True(Talking("C C@Odin"));
+        history.RecordAttempt("C C@Odin", SpecialScripts.Welcome);
+        Assert.False(Talking("C C@Odin"));
+    }
+
+    [Fact]
+    public void Finds_anyone_by_part_of_their_name()
+    {
+        Prospect[] results = [Prospect.FromKey("Lulu Moon@Odin"), Prospect.FromKey("Ann Bee@Odin")];
+        history.Record("Lulu Moon@Odin", ContactStatus.Contacted, "hi", Now);
+        history.Record("Big Lulu@Odin", ContactStatus.Contacted, "hi", Now);
+        history.SetDoNotContact("Big Lulu@Odin", true, Now);
+        Assert.Equal(["Lulu Moon", "Big Lulu"], ProspectList.Find(results, history, " lULU ").Select(p => p.Name));
+        Assert.Empty(ProspectList.Find(results, history, "odin"));
+    }
+
+    [Fact]
     public void New_members_never_go_back_to_the_players()
     {
         Prospect[] results = [Prospect.FromKey("A A@Odin"), Prospect.FromKey("B B@Odin")];

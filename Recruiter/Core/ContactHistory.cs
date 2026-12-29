@@ -186,10 +186,28 @@ public sealed class ContactHistory
         return true;
     }
 
+    /// <summary>
+    /// The user says they are in the Free Company, so there is nothing left to do: no conversation and no welcome.
+    /// Works for anyone, also for someone marked do not contact.
+    /// </summary>
+    public void MarkRecruited(string key, DateTime utcNow)
+    {
+        if (!records.TryGetValue(key, out var record))
+            records[key] = record = new ContactRecord { LastContactUtc = utcNow };
+        MarkJoined(key, utcNow);
+        record.DoNotContact = false;
+        record.Waiting = false;
+        record.Closed = true;
+    }
+
+    public bool IsRecruited(string key) => records.TryGetValue(key, out var r) && r.Status == ContactStatus.Joined;
+
+    public IEnumerable<string> Keys => records.Keys;
+
     public bool NeedsWelcome(string key, DateTime utcNow) => records.TryGetValue(key, out var r) && NeedsWelcome(r, utcNow);
 
     private static bool NeedsWelcome(ContactRecord r, DateTime utcNow) =>
-        WelcomePost.IsNeeded(r) && utcNow - r.JoinedUtc <= WelcomeUntil;
+        !r.Closed && WelcomePost.IsNeeded(r) && utcNow - r.JoinedUtc <= WelcomeUntil;
 
     /// <summary>Fills in what version 2 did not save, so old contacts count and scripts are not repeated.</summary>
     public void UpgradeRecords(IReadOnlyDictionary<string, string> renamed, IReadOnlyList<MessageTemplate> scripts)
@@ -284,6 +302,10 @@ public sealed class ContactHistory
         if (r.Waiting)
             return true;
         if (r.DoNotContact || r.Closed || (r.LastReplyUtc == null && r.Status is not (ContactStatus.Invited or ContactStatus.Joined)))
+            return false;
+
+        // Members are done once they were welcomed. A new tell from them brings them back.
+        if (r.Status == ContactStatus.Joined && !NeedsWelcome(r, utcNow))
             return false;
         return utcNow - LastActivity(r) <= TalkingFor;
     }

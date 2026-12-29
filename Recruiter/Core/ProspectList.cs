@@ -21,6 +21,14 @@ public static class ProspectList
         return shown;
     }
 
+    /// <summary>Everyone with this in their name, from the latest search and the contact history, whatever the filters hide.</summary>
+    public static List<Prospect> Find(IReadOnlyCollection<Prospect> results, ContactHistory history, string name)
+    {
+        var known = results.Select(p => p.Key).ToHashSet();
+        return results.Concat(history.Keys.Where(k => !known.Contains(k)).Select(Prospect.FromKey))
+            .Where(p => p.Name.Contains(name.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
     /// <summary>
     /// Keeps the order, but puts free trial players below everyone who can join, and players who were contacted
     /// before at the very bottom.
