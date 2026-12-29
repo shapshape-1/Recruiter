@@ -26,8 +26,8 @@ public sealed class MainWindow : Window
     private readonly MiniWindow miniWindow;
     private readonly ToolsWindow toolsWindow;
     private readonly Selection selection = new();
-    private ProspectColumn sortColumn = ProspectColumn.Name;
-    private bool sortDescending;
+    private ProspectColumn sortColumn = ProspectColumn.Score;
+    private bool sortDescending = true;
     private float shownProgress;
     private bool hideInCompany;
     private bool homeWorldOnly;
@@ -216,19 +216,20 @@ public sealed class MainWindow : Window
     {
         // Fixed fit without Resizable keeps every column exactly as wide as its longest text.
         const ImGuiTableFlags flags = ImGuiTableFlags.ScrollY | ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInner
-                                      | ImGuiTableFlags.Sortable | ImGuiTableFlags.SizingFixedFit;
+                                      | ImGuiTableFlags.Sortable | ImGuiTableFlags.SizingFixedFit
+                                      | ImGuiTableFlags.NoSavedSettings; // Starts with the best Fit on top every time.
         // An open editor leaves less room, but never hide the list: the window scrolls instead.
         var height = Math.Max(ImGui.GetContentRegionAvail().Y - footerHeight, 140 * ImGuiHelpers.GlobalScale);
-        using var table = ImRaii.Table("prospectsWithFit", 11, flags, new Vector2(0, height));
+        using var table = ImRaii.Table("prospectsByFit", 11, flags, new Vector2(0, height));
         if (!table)
             return;
 
         // The order must match ProspectColumn, which is how a clicked header is recognised.
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableSetupColumn("#", ImGuiTableColumnFlags.NoSort);
-        ImGui.TableSetupColumn("Fit", ImGuiTableColumnFlags.PreferSortDescending);
+        ImGui.TableSetupColumn("Fit", ImGuiTableColumnFlags.PreferSortDescending | ImGuiTableColumnFlags.DefaultSort);
         ImGui.TableSetupColumn("Reached out");
-        ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.DefaultSort);
+        ImGui.TableSetupColumn("Name");
         ImGui.TableSetupColumn("Reply");
         ImGui.TableSetupColumn("Status");
         ImGui.TableSetupColumn("Type");

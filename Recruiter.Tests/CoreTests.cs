@@ -929,3 +929,20 @@ public class WelcomeTests
         Assert.Equal("Welcome 2", Workflow.UniqueTitle([], "Welcome"));
     }
 }
+
+public class DefaultOrderTests
+{
+    [Fact]
+    public void Best_fit_comes_first_then_afk_then_free_trial()
+    {
+        static Prospect P(string name, ProspectKind kind, PlayerActivity activity = PlayerActivity.Online, bool trial = false) =>
+            new(name, "Odin", kind, "", "", "", activity) { IsTrial = trial, SharesLanguage = true };
+        Prospect[] found =
+        [
+            P("Trial A", ProspectKind.NewAdventurer, trial: true), P("Afk B", ProspectKind.NewAdventurer, PlayerActivity.Afk),
+            P("Returner C", ProspectKind.Returner), P("New D", ProspectKind.NewAdventurer), P("Busy E", ProspectKind.NewAdventurer, PlayerActivity.Busy),
+        ];
+        var sorted = ProspectSort.Sort(found, ProspectColumn.Score, true, _ => "", _ => "", p => ProspectScore.Of(p, "Odin"));
+        Assert.Equal(["New D", "Returner C", "Busy E", "Afk B", "Trial A"], ProspectList.Prioritize(sorted, new ContactHistory([], new Scoreboard())).Select(p => p.Name));
+    }
+}
