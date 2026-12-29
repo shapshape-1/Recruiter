@@ -16,6 +16,9 @@ public sealed class WorkflowPanel(
 {
     private const string DragType = "RecruiterScript";
 
+    private static float NumberGap => 3 * ImGuiHelpers.GlobalScale;
+    private static float StepGap => 12 * ImGuiHelpers.GlobalScale;
+
     private string answeringId = string.Empty;
     private QuickAnswer? answer;
     private QuickAnswer? suggested;
@@ -104,8 +107,7 @@ public sealed class WorkflowPanel(
         foreach (var step in steps)
         {
             var versions = Workflow.Versions(config.Messages, step);
-            var spacing = ImGui.GetStyle().ItemSpacing.X;
-            var width = versions.Sum(v => ImGui.CalcTextSize(Label(v)).X + spacing + (ImGui.GetFrameHeight() * 1.5f)) + (60 * ImGuiHelpers.GlobalScale);
+            var width = versions.Sum(v => ImGui.CalcTextSize(Label(v)).X + StepGap + (ImGui.GetFrameHeight() * 1.5f)) + (60 * ImGuiHelpers.GlobalScale);
             if (step > 1)
                 Arrow(right, width);
             DrawStep(versions, step, current, record, choice);
@@ -116,10 +118,10 @@ public sealed class WorkflowPanel(
         var done = record?.Status is ContactStatus.Invited or ContactStatus.Joined;
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(StepColor(current == Workflow.Recruit, done), $"{steps.Count + 1}.");
-        ImGui.SameLine();
+        ImGui.SameLine(0, NumberGap);
         DrawSpecial(SpecialScripts.Recruit, $"Recruit{(done ? " (done)" : string.Empty)}", choice, StepColor(current == Workflow.Recruit, done), "Always the last step. Sends the Free Company invite and this message.");
         DropTarget(steps.Count + 1);
-        ImGui.SameLine();
+        ImGui.SameLine(0, StepGap);
         if (ImGui.SmallButton("+ Step"))
             change = () => Add(steps.Count + 1);
 
@@ -153,12 +155,14 @@ public sealed class WorkflowPanel(
         var isDone = record != null && versions.Exists(v => Workflow.WasSent(record, v));
         using (ImRaii.PushColor(ImGuiCol.Text, StepColor(isCurrent, isDone)))
         using (ImRaii.PushColor(ImGuiCol.Button, Vector4.Zero))
+        using (ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(0, ImGui.GetStyle().FramePadding.Y)))
             ImGui.Button($"{step}.###number{step}");
         DragSource(versions[0]);
         DropTarget(step);
         foreach (var version in versions)
         {
-            ImGui.SameLine();
+            // The number belongs to the first message, so it sits right next to it.
+            ImGui.SameLine(0, version == versions[0] ? NumberGap : StepGap);
             DrawScript(version, choice, StepColor(isCurrent, record != null && Workflow.WasSent(record, version)));
         }
 
@@ -464,11 +468,11 @@ public sealed class WorkflowPanel(
     /// <summary>Goes on to the next step, on a new line when it does not fit.</summary>
     private static void Arrow(float right, float nextWidth)
     {
-        ImGui.SameLine();
+        ImGui.SameLine(0, StepGap);
         ImGui.AlignTextToFramePadding();
         ImGui.TextDisabled(">");
         if (ImGui.GetItemRectMax().X + nextWidth < right)
-            ImGui.SameLine();
+            ImGui.SameLine(0, StepGap);
     }
 
     private static Vector4 StepColor(bool isCurrent, bool isDone) =>
