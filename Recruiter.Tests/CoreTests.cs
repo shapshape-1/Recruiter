@@ -330,6 +330,23 @@ public class SearchPlanTests
         Assert.False(plan.Incomplete);
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(40, true)]
+    [InlineData(47, false)]
+    [InlineData(200, false)]
+    public void Waits_longer_after_a_full_page(int returned, bool expected) => Assert.Equal(expected, SearchPlan.MayHaveMore(returned));
+
+    [Fact]
+    public void Says_when_a_search_was_cut_off()
+    {
+        var plan = new SearchPlan();
+        plan.Complete(40, true);
+        plan.Complete(3);
+        Assert.Null(plan.Current);
+        Assert.True(plan.Incomplete);
+    }
+
     [Fact]
     public void Always_ends_and_says_when_it_could_not_find_everyone()
     {

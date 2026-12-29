@@ -35,6 +35,7 @@ public sealed record SearchStep(ProspectKind Kind, int MinLevel, int MaxLevel)
 public sealed class SearchPlan
 {
     public const int GameLimit = 200;
+    public const int PageSize = 10;
     public const int MaxLevel = 100;
 
     /// <summary>Keeps a very busy world from searching forever.</summary>
@@ -64,9 +65,14 @@ public sealed class SearchPlan
     /// <summary>The part of the progress that the current search is sure to add, even if it has to be split.</summary>
     public double CurrentShare => Current != null ? remaining.Peek().Share / 3 : 0;
 
+    /// <summary>True when the last page was full, so another one may still be on its way.</summary>
+    public static bool MayHaveMore(int returned) => returned is > 0 and < GameLimit && returned % PageSize == 0;
+
     /// <param name="returned">How many players the game returned.</param>
-    public void Complete(int returned)
+    /// <param name="cutOff">Players were still coming in when the time was up.</param>
+    public void Complete(int returned, bool cutOff = false)
     {
+        Incomplete |= cutOff;
         var (step, share) = remaining.Pop();
         done++;
 

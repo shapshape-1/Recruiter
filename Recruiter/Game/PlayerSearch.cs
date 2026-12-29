@@ -20,6 +20,9 @@ public sealed unsafe class PlayerSearch
 {
     // Results arrive in pages of 10 with no simple "finished" flag, so a search ends once the count stops growing.
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(1.5);
+
+    // Ending after a full page could miss everyone on a page that is late, so those get longer.
+    private static readonly TimeSpan FullPageTime = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan NoResultsTime = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PauseBetweenSearches = TimeSpan.FromSeconds(3);
@@ -167,12 +170,13 @@ public sealed unsafe class PlayerSearch
             lastGrowth = now;
         }
 
-        var done = count > 0 ? now - lastGrowth >= SettleTime : now - requestedAt >= NoResultsTime;
+        var settleTime = SearchPlan.MayHaveMore((int)count) ? FullPageTime : SettleTime;
+        var done = count > 0 ? now - lastGrowth >= settleTime : now - requestedAt >= NoResultsTime;
         if (!done && now - requestedAt < SearchTimeout)
             return;
 
         Collect();
-        plan.Complete((int)count);
+        plan.Complete((int)count, !done);
         requested = false;
         startAt = now + PauseBetweenSearches;
         ShowResults(DateTime.MinValue);
@@ -189,7 +193,7 @@ public sealed unsafe class PlayerSearch
         }
 
         if (incomplete)
-            Status += " There may be more: the game limits how many it returns.";
+            Status += " There may be more: some searches were full or cut off.";
     }
 
     private static bool HasName()
@@ -348,13 +352,14 @@ public sealed unsafe class PlayerSearch
         PlayerStore.Save(Results);
         var known = previous.Select(p => p.Key).ToHashSet();
         var added = found.Keys.Count(k => !known.Contains(k));
+        var zones = found.Values.Select(p => p.Location).Where(l => l.Length > 0).Distinct().Count();
         Status = (found.Count, rawTotal) switch
         {
             (0, 0) when Results.Count > 0 => $"The game returned nothing, so the list of {Results.Count} players was not updated. Try again later.",
             (0, 0) => "No players came back. Try again, or search in the game's Player Search window and they show up here.",
             (0, _) => $"The search returned {rawTotal} players, but none are New Adventurers or Returners.",
-            _ when refreshing => $"Added {added} new players. {Results.Count} on your list, {found.Count} online now.",
-            _ => $"Found {Results.Count} new or returning players.",
+            _ when refreshing => $"Added {added} new players. {Results.Count} on your list, {found.Count} online now in {zones} zones.",
+            _ => $"Found {Results.Count} new or returning players in {zones} zones.",
         };
     }
 
