@@ -1,0 +1,174 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
+using Recruiter.Core;
+using Recruiter.Game;
+
+namespace Recruiter.Windows;
+
+/// <summary>The one big button. It only suggests: every message and invite needs its own click.</summary>
+public sealed class NextUpPanel(
+    Configuration config, ContactHistory history, PlayerSearch search, MessageSender sender, CompanyInviter inviter)
+{
+    private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(0.25);
+
+    // Ignores a double click, or a click meant for a suggestion that has just been replaced.
+    private static readonly TimeSpan ClickGuard = TimeSpan.FromSeconds(0.8);
+
+    private readonly HashSet<string> skipped = [];
+    private readonly Dictionary<int, string> picked = [];
+    private NextStep? step;
+    private DateTime nextRefresh;
+    private DateTime changed;
+
+    /// <summary>Raised when the user wants to see a player's conversation.</summary>
+    public event Action<string>? ReadRequested;
+
+    /// <summary>The one player selected in the list, who goes first when there is something to do for them.</summary>
+    public string? Focus { get; set; }
+
+    public Prospect? Player => step?.Player;
+
+    public bool IsBusy => search.IsRunning || sender.IsSending || inviter.IsRunning;
+
+    public static float Height => (ButtonHeight + ImGui.GetStyle().ItemSpacing.Y) + (ImGui.GetTextLineHeightWithSpacing() * 2);
+
+    public MessageTemplate? PickFor(int workflowStep) => Workflow.Pick(config.Messages, workflowStep, config.Scoreboard, picked);
+
+    /// <summary>Uses one version of a message for the next send only.</summary>
+    public void PickVersion(int workflowStep, string title)
+    {
+        picked[workflowStep] = title;
+        nextRefresh = DateTime.MinValue;
+    }
+
+    private static float ButtonHeight => ImGui.GetFrameHeight() * 1.5f;
+
+    public void Draw()
+    {
+        Refresh();
+        var style = ImGui.GetStyle();
+        var skipWidth = 60 * ImGuiHelpers.GlobalScale;
+        var width = Math.Max(120, ImGui.GetContentRegionAvail().X - skipWidth - style.ItemSpacing.X);
+        var current = step;
+
+        using (ImRaii.Disabled(current == null || IsBusy || DateTime.UtcNow - changed < ClickGuard))
+        {
+            using (ImRaii.PushColor(ImGuiCol.Button, ColorOf(current) with { W = 0.45f }))
+            {
+                var label = current == null ? "Nothing to do right now" : $"Next: {current.Button}";
+                if (ImGui.Button($"{label}###nextUp", new Vector2(width, ButtonHeight)) && current != null)
+                    Run(current);
+            }
+
+            if (current?.Script != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            {
+                using var tooltip = ImRaii.Tooltip();
+                using var wrap = ImRaii.TextWrapPos(400 * ImGuiHelpers.GlobalScale);
+                ImGui.TextUnformatted(TellBuilder.Fill(current.Script.Text, current.Player.Name, current.Player.World));
+            }
+
+            ImGui.SameLine();
+            if (ImGui.Button("Skip", new Vector2(skipWidth, ButtonHeight)) && current != null)
+                Skip(current);
+        }
+
+        // Always two lines, so the window does not jump when the suggestion changes.
+        ImGui.TextUnformatted(OneLine(current?.Why ?? (search.Results.Count == 0 ? "Press Find players to get started." : "Refresh later to find more players.")));
+        ImGui.TextDisabled(current?.Script == null
+            ? OneLine(Explain(current))
+            : OneLine("Sends: " + TellBuilder.Fill(current.Script.Text, current.Player.Name, current.Player.World)));
+    }
+
+    private static string Explain(NextStep? current) => current?.Action switch
+    {
+        NextAction.Recruit => "Sends the Free Company invite and explains how to accept it.",
+        NextAction.DoNotContact => "Marks them so nobody messages them again. Sends nothing.",
+        NextAction.Read => "Opens the conversation. Sends nothing.",
+        _ => string.Empty,
+    };
+
+    private void Refresh()
+    {
+        var now = DateTime.UtcNow;
+        if (now < nextRefresh)
+            return;
+        nextRefresh = now + RefreshEvery;
+
+        var next = Decide(now);
+        if (next?.Id != step?.Id || next?.Button != step?.Button)
+            changed = now;
+        step = next;
+    }
+
+    private NextStep? Decide(DateTime now)
+    {
+        var options = new NextStepOptions(config.Messages, config.Answers, config.FollowUpText, config.WelcomeText,
+            Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText() ?? string.Empty,
+            config.Scoreboard, picked);
+        var players = ProspectList.Build(search.Results, _ => true, history, now);
+        return (Focus == null ? null : NextUp.Decide(players.FindAll(p => p.Key == Focus), history, options, skipped, now))
+               ?? NextUp.Decide(players, history, options, skipped, now);
+    }
+
+    private void Run(NextStep shown)
+    {
+        // Decide again, so an answer edited a moment ago goes out as it reads now.
+        if (Decide(DateTime.UtcNow) is not { } current || current.Id != shown.Id || current.Button != shown.Button)
+            return;
+
+        inviter.ClearStatus();
+        switch (current.Action)
+        {
+            case NextAction.Send:
+                sender.Send([current.Player], current.Script!);
+
+                // Not sent, for example because the text is too long: the status line says why.
+                if (sender.IsSending)
+                    picked.Clear();
+                else
+                    ReadRequested?.Invoke(current.Player.Key);
+                break;
+            case NextAction.Recruit:
+                inviter.Start(current.Player);
+                break;
+            case NextAction.DoNotContact:
+                history.SetDoNotContact(current.Player.Key, true, DateTime.UtcNow);
+                config.Save();
+                break;
+            case NextAction.Read:
+                ReadRequested?.Invoke(current.Player.Key);
+                Skip(current);
+                break;
+        }
+
+        nextRefresh = DateTime.MinValue;
+    }
+
+    private void Skip(NextStep current)
+    {
+        skipped.Add(current.Id);
+        nextRefresh = DateTime.MinValue;
+    }
+
+    private static Vector4 ColorOf(NextStep? current) => current?.Action switch
+    {
+        NextAction.Recruit => Theme.Blue,
+        NextAction.DoNotContact => Theme.Red,
+        NextAction.Read => Theme.Lavender,
+        _ => Theme.Green,
+    };
+
+    private static string OneLine(string text)
+    {
+        var width = ImGui.GetContentRegionAvail().X;
+        if (ImGui.CalcTextSize(text).X <= width)
+            return text;
+        var fits = Enumerable.Range(1, text.Length).TakeWhile(n => ImGui.CalcTextSize(text[..n] + "...").X <= width).LastOrDefault();
+        return text[..fits] + "...";
+    }
+}

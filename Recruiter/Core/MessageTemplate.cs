@@ -13,6 +13,17 @@ public sealed class MessageTemplate
 
     /// <summary>For opening messages: players who were already contacted are skipped.</summary>
     public bool OnlyNew { get; set; }
+
+    /// <summary>Place in the workflow, starting at 1. 0 keeps the script out of it.</summary>
+    public int Step { get; set; }
+}
+
+/// <summary>Names of the messages that are not script buttons. The history recognises them by name.</summary>
+public static class SpecialScripts
+{
+    public const string Recruit = "Recruit";
+    public const string FollowUp = "Follow-up";
+    public const string Welcome = "Welcome";
 }
 
 public static class DefaultScripts
@@ -21,20 +32,23 @@ public static class DefaultScripts
 
     public static List<MessageTemplate> Create() =>
     [
-        new() { Title = "Initiate", OnlyNew = true, Text = "Hi {first}! Welcome to Eorzea. Our Free Company is happy to help new players. Would you like an invite?" },
-        new() { Title = "FC Info", Text = InfoText },
+        new() { Title = "Message 1", OnlyNew = true, Step = 1, Text = "Hi {first}! Welcome to Eorzea. Our Free Company is happy to help new players. Would you like an invite?" },
+        new() { Title = "Message 2", OnlyNew = true, Step = 1, Text = LongOpening },
+        new() { Title = "More Info", Step = 2, Text = InfoText },
     ];
+
+    private const string LongOpening = "Hi {first}! I saw you're new or just getting back into the game, so I wanted to say welcome. I'm recruiting for our Free Company, which is like a guild. We enjoy helping people with dungeons, gear, quests and any questions, and there's no pressure to play a certain way. It's free to join, and you can leave whenever you like. Would you like to hear more, or should I send you an invite?";
 
     private const string InfoText = "Thanks for the reply, {first}! We're a friendly Free Company that welcomes new and returning players, and we're happy to help with dungeons, gear and questions. Would you like to join? Just say yes and I'll send the invite.";
 
     /// <summary>Turns the two numbered messages of version 1 into scripts, keeping any text the user wrote.</summary>
     public static void Upgrade(List<MessageTemplate> scripts)
     {
-        var defaults = Create();
-        for (var i = 0; i < defaults.Count && i < scripts.Count; i++)
+        string[] titles = ["Initiate", "FC Info"];
+        for (var i = 0; i < titles.Length && i < scripts.Count; i++)
         {
-            scripts[i].Title = defaults[i].Title;
-            scripts[i].OnlyNew = defaults[i].OnlyNew;
+            scripts[i].Title = titles[i];
+            scripts[i].OnlyNew = i == 0;
         }
 
         if (scripts.Count > 1 && scripts[1].Text == OldSecondText)

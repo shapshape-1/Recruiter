@@ -18,10 +18,28 @@ The GitHub repository must be public, or Dalamud cannot download from it.
    **Refresh** searches again, updates the list and removes players who logged off. AFK players are yellow and at the bottom.
 2. Green rows have not been contacted. Red rows have, and blue rows were invited to your Free Company. Orange means a message was tried but the game did not show it going out. This updates by itself, and right-click changes it by hand.
 3. Click a column title to sort. Click a player, Shift+click for a range, or Ctrl+click to add and remove. The limit is 10.
-4. Press a script button to send it to the selected players. **Initiate** skips anyone already contacted. Messages go out one every 4 seconds.
+4. Press a script button to send it to the selected players. **Message 1** and **Message 2** skip anyone already contacted. Messages go out one every 4 seconds.
 5. When a player says yes, select only them and press **Recruit**. It finds them in Player Search, sends the Free Company invite, then sends a message explaining how to accept. Press it again to send a new invite if theirs expired.
 
 When someone you contacted sends you a tell, they move to the top with a slow lavender glow (untick **Glow on replies** for a steady color) and with their reply showing, whatever the filters say. Any tell you send them, by button or by hand, counts as an answer. The Yes, No and Question labels are guesses from common English words. Select one player to read your conversation with them. The latest 30 tells with each contacted player are saved, on your computer only.
+
+### Next Up
+
+The big button at the top suggests one thing at a time: answer a reply, recruit someone who said yes, welcome a new member, send one follow-up after a day of silence, or message the best new player who is online. Nothing is sent until you click it. **Skip** moves on.
+
+### Workflow
+
+Below it, the workflow shows where the player is: **Message 1** or **Message 2**, then **More Info**, then **Recruit**. Scripts on the same step are versions of one message. They take turns, so the scoreboard can show which gets more replies, and clicking one uses it for the next message. **+ Step** adds a step. A player who says yes goes straight to **Recruit**.
+
+When a reply asks about something in your saved answers, that answer appears below the workflow. Edit it and send it. Your edits are saved for the next person. **Next Up** then carries on with the workflow.
+
+### Also
+
+- **Fit** scores each player from 0 to 100: no Free Company, your home world, online, new, and your language. Free trial players get 0, because they cannot join.
+- Right-click a player and choose **Do not contact**, and nothing here will message or invite them.
+- Invited players are marked as joined when the game announces it, or once you open your Free Company member list. Right-click to do it by hand.
+- **Mini window** (or `/recruit mini`) shows the reply count and the Next Up button.
+- **Answers, scoreboard, sharing** also lets officers swap lists of who was contacted, by copy and paste. Conversations are never included.
 
 Open **Edit scripts** to change a script, rename its button, delete it, or add as many more as you want.
 

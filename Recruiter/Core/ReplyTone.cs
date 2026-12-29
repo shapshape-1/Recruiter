@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 
 namespace Recruiter.Core;
@@ -33,17 +32,12 @@ public static class ReplyToneGuess
 
     public static ReplyTone Guess(string reply)
     {
-        var letters = reply.Replace("'", string.Empty).Replace("’", string.Empty).ToLowerInvariant()
-            .Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray();
-        var words = $" {string.Join(' ', new string(letters).Split(' ', StringSplitOptions.RemoveEmptyEntries))} ";
-
+        var words = Words.Normalize(reply);
         var withoutFalseNo = NotNo.Aggregate(words, (text, phrase) => text.Replace($" {phrase} ", " "));
-        if (HasAny(withoutFalseNo, No))
+        if (Words.HasAny(withoutFalseNo, No))
             return ReplyTone.No;
         if (reply.Contains('?'))
             return ReplyTone.Question;
-        return HasAny(words, Yes) ? ReplyTone.Yes : ReplyTone.Unclear;
+        return Words.HasAny(words, Yes) ? ReplyTone.Yes : ReplyTone.Unclear;
     }
-
-    private static bool HasAny(string words, string[] phrases) => phrases.Any(p => words.Contains($" {p} "));
 }

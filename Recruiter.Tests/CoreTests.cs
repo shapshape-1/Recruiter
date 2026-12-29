@@ -76,7 +76,7 @@ public class ProspectSortTests
     {
         Prospect[] players = [Player("b B", "WHM"), Player("C C", "ACN"), Player("A A", "WHM")];
         string Names(ProspectColumn column, bool descending) =>
-            string.Join(",", ProspectSort.Sort(players, column, descending, p => p.Name == "C C" ? "Yes" : "No", _ => "").Select(p => p.Name));
+            string.Join(",", ProspectSort.Sort(players, column, descending, p => p.Name == "C C" ? "Yes" : "No", _ => "", _ => 0).Select(p => p.Name));
 
         Assert.Equal("A A,b B,C C", Names(ProspectColumn.Name, false));
         Assert.Equal("C C,A A,b B", Names(ProspectColumn.Job, false));
@@ -143,7 +143,7 @@ public class ContactHistoryTests
     [Fact]
     public void Remembers_by_name_and_world_until_forgotten()
     {
-        var history = new ContactHistory([]);
+        var history = new ContactHistory([], new Scoreboard());
         history.Record("A B@Odin", ContactStatus.Unconfirmed, "hi", DateTime.UnixEpoch);
         Assert.True(history.WasContacted("A B@Odin"));
         Assert.False(history.WasContacted("A B@Shiva"));
@@ -169,7 +169,7 @@ public class DefaultScriptsTests
         var untouched = DefaultScripts.Create();
         untouched[1].Text = DefaultScripts.OldSecondText;
         DefaultScripts.Upgrade(untouched);
-        Assert.Equal(DefaultScripts.Create()[1].Text, untouched[1].Text);
+        Assert.Equal(DefaultScripts.Create()[2].Text, untouched[1].Text);
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public class ReplyTests
 
     private static ContactHistory Contacted(params string[] keys)
     {
-        var history = new ContactHistory([]);
+        var history = new ContactHistory([], new Scoreboard());
         foreach (var key in keys)
             history.Record(key, ContactStatus.Unconfirmed, "hi", Now, "Initiate");
         return history;
@@ -213,7 +213,7 @@ public class ReplyTests
         string Shown(DateTime at)
         {
             var list = ProspectList.Build(results, p => p.Name.StartsWith('A'), history, at);
-            var sorted = ProspectSort.Sort(list, ProspectColumn.Name, false, _ => "", _ => "");
+            var sorted = ProspectSort.Sort(list, ProspectColumn.Name, false, _ => "", _ => "", _ => 0);
             return string.Join(",", ProspectList.Prioritize(sorted, history).Select(p => p.Name));
         }
 
@@ -329,5 +329,235 @@ public class SearchPlanTests
             plan.Complete(SearchPlan.GameLimit);
         Assert.Equal(SearchPlan.MaxSearches, searches);
         Assert.True(plan.Incomplete);
+    }
+}
+
+public class WorkflowTests
+{
+    private static readonly DateTime Now = new(2026, 1, 10, 12, 0, 0, DateTimeKind.Utc);
+    private readonly Scoreboard board = new();
+    private readonly ContactHistory history;
+    private readonly NextStepOptions options = new(DefaultScripts.Create(), QuickAnswer.Defaults(), "nudge", "welcome", "Odin", new Scoreboard(), new System.Collections.Generic.Dictionary<int, string>());
+
+    public WorkflowTests() => history = new ContactHistory([], board);
+
+    private static Prospect Player(string name) =>
+        new(name, "Odin", ProspectKind.NewAdventurer, "WHM", "Gridania", "", PlayerActivity.Online) { SharesLanguage = true };
+
+    private NextStep? Next(params Prospect[] players) => Next([], players);
+
+    private NextStep? Next(string[] skipped, Prospect[] players) =>
+        NextUp.Decide(players, history, options, skipped.ToHashSet(), Now);
+
+    private void Opened(string name, double hoursAgo = 1)
+    {
+        history.Record($"{name}@Odin", ContactStatus.Contacted, "", Now.AddHours(-hoursAgo), "Message 1");
+        history.RecordAttempt($"{name}@Odin", "Message 1", 1);
+    }
+
+    [Theory]
+    [InlineData("yes please", NextAction.Recruit, null)]
+    [InlineData("no thanks", NextAction.DoNotContact, null)]
+    [InlineData("whats an fc?", NextAction.Send, "Answer: What is an FC?")]
+    [InlineData("do you have a house?", NextAction.Read, null)]
+    [InlineData("tell me more?", NextAction.Send, "More Info")]
+    [InlineData("hi there", NextAction.Send, "More Info")]
+    public void Suggests_a_step_for_each_kind_of_reply(string reply, NextAction action, string? script)
+    {
+        Opened("A A");
+        history.RecordReply("A A@Odin", reply, Now);
+        var step = Next(Player("Z Z"), Player("A A"))!;
+        Assert.Equal((action, "A A", script), (step.Action, step.Player.Name, step.Script?.Title));
+    }
+
+    [Fact]
+    public void Information_is_sent_once_and_invited_players_are_only_read()
+    {
+        Opened("A A");
+        history.RecordAttempt("A A@Odin", "More Info", 2);
+        history.RecordReply("A A@Odin", "hmm", Now);
+        Assert.Equal(NextAction.Read, Next(Player("A A"))!.Action);
+        history.Record("A A@Odin", ContactStatus.Invited, "", Now);
+        history.RecordReply("A A@Odin", "yes got it", Now);
+        Assert.Equal(NextAction.Read, Next(Player("A A"))!.Action);
+        history.RecordReply("A A@Odin", "no notification here", Now);
+        Assert.Equal(NextAction.Read, Next(Player("A A"))!.Action);
+    }
+
+    [Fact]
+    public void Skipping_moves_on_until_a_new_reply()
+    {
+        Opened("A A");
+        history.RecordReply("A A@Odin", "yes", Now);
+        Prospect[] players = [Player("A A"), Player("B B")];
+        var id = Next(players)!.Id;
+        Assert.Equal("B B", Next([id], players)!.Player.Name);
+        history.RecordReply("A A@Odin", "yes!!", Now.AddMinutes(1));
+        Assert.Equal("A A", Next([id], players)!.Player.Name);
+    }
+
+    [Fact]
+    public void Opens_only_with_players_who_can_join()
+    {
+        var best = Player("Good G");
+        Assert.Null(Next(best with { IsTrial = true }, best with { CompanyTag = "ABC" }, best with { World = "Shiva" },
+            best with { Activity = PlayerActivity.Afk }));
+        Assert.Equal("Good G", Next(Player("A A") with { SharesLanguage = false }, best)!.Player.Name);
+        history.SetDoNotContact(best.Key, true, Now);
+        Assert.Null(Next(best));
+    }
+
+    [Fact]
+    public void Nudges_once_after_a_day_of_silence()
+    {
+        Opened("Early E", 23);
+        Opened("Quiet Q", 25);
+        Prospect[] players = [Player("Early E"), Player("Quiet Q")];
+        Assert.Equal((SpecialScripts.FollowUp, "Quiet Q"), (Next(players)!.Script!.Title, Next(players)!.Player.Name));
+        history.RecordAttempt("Quiet Q@Odin", SpecialScripts.FollowUp);
+        Assert.Null(Next(players));
+    }
+
+    [Fact]
+    public void Joining_asks_for_one_welcome_and_credits_the_first_script()
+    {
+        Opened("A A");
+        history.Record("A A@Odin", ContactStatus.Invited, "", Now);
+        history.Record("A A@Odin", ContactStatus.Contacted, "", Now, SpecialScripts.Recruit);
+        Assert.Equal(["A A@Odin"], history.Invited);
+        Assert.True(history.MarkJoined("A A@Odin", Now));
+        Assert.False(history.MarkJoined("A A@Odin", Now));
+        Assert.Equal(1, board.Scripts["Message 1"].Joins);
+
+        var shown = ProspectList.Build([], _ => false, history, Now);
+        Assert.Equal(SpecialScripts.Welcome, Next([.. shown])!.Script!.Title);
+        history.RecordAttempt("A A@Odin", SpecialScripts.Welcome);
+        Assert.Null(Next([.. shown]));
+    }
+
+    [Fact]
+    public void Scoreboard_counts_one_reply_for_each_script()
+    {
+        Opened("A A");
+        history.RecordReply("A A@Odin", "hi", Now);
+        history.RecordReply("A A@Odin", "hello?", Now);
+        history.Record("B B@Odin", ContactStatus.Unconfirmed, "", Now, "Message 1");
+        history.RecordReply("B B@Odin", "hi", Now);
+        Assert.Equal((2, 2), (board.Scripts["Message 1"].Sent, board.Scripts["Message 1"].Replies));
+        Assert.Null(board.BestHour());
+        for (var i = 0; i < Scoreboard.MinimumForBestHour; i++)
+            board.CountSent("x", 5);
+        board.CountReply("x", 5);
+        Assert.Equal(5, board.BestHour());
+    }
+
+    [Fact]
+    public void Shared_lists_add_players_and_never_undo_do_not_contact()
+    {
+        Opened("A A");
+        history.RecordReply("A A@Odin", "secret chat", Now);
+        history.SetDoNotContact("B B@Odin", true, Now);
+        var code = ShareCode.Create(history.Export());
+        Assert.DoesNotContain("secret", code);
+        Assert.True(ShareCode.TryRead($" {code}\n", out var contacts));
+
+        var other = new ContactHistory([], new Scoreboard());
+        other.SetDoNotContact("A A@Odin", true, Now);
+        Assert.Equal(1, other.Import(contacts, Now));
+        Assert.True(other.IsDoNotContact("A A@Odin"));
+        Assert.True(other.IsDoNotContact("B B@Odin"));
+        Assert.Equal(0, other.Import(contacts, Now));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("hello")]
+    [InlineData("RECRUITER1:not base64")]
+    [InlineData("RECRUITER1:AAAA")]
+    public void Refuses_text_that_is_not_a_code(string text) => Assert.False(ShareCode.TryRead(text, out _));
+
+    [Theory]
+    [InlineData("Ann Bee has joined the free company.", true)]
+    [InlineData("Ann Bee joins the Free Company!", true)]
+    [InlineData("You invite Ann Bee to join your free company.", false)]
+    [InlineData("Ann Bee declines to join the free company.", false)]
+    [InlineData("Ann Bee joins the party.", false)]
+    [InlineData("Cat Dee has joined the free company.", false)]
+    public void Recognises_joining(string message, bool expected) => Assert.Equal(expected, JoinMessage.Matches(message, "Ann Bee"));
+
+    [Fact]
+    public void Do_not_contact_players_are_only_read()
+    {
+        Opened("A A");
+        history.SetDoNotContact("A A@Odin", true, Now);
+        history.RecordReply("A A@Odin", "actually yes", Now);
+        Assert.Equal(NextAction.Read, Next(Player("A A"))!.Action);
+    }
+
+    [Fact]
+    public void Upgrading_counts_old_contacts_once()
+    {
+        history.Record("A A@Odin", ContactStatus.Contacted, "", Now);
+        var record = history.Find("A A@Odin")!;
+        (record.Script, record.LastReplyUtc) = ("FC Info", Now);
+        history.UpgradeRecords(new System.Collections.Generic.Dictionary<string, string> { ["FC Info"] = "More Info" }, DefaultScripts.Create());
+        history.UpgradeRecords(new System.Collections.Generic.Dictionary<string, string> { ["FC Info"] = "More Info" }, DefaultScripts.Create());
+        Assert.Equal((1, 1), (board.Scripts["More Info"].Sent, board.Scripts["More Info"].Replies));
+        Assert.Equal(["More Info"], record.SentScripts);
+        Assert.Equal(2, record.Step);
+    }
+
+    [Fact]
+    public void Walks_through_every_step_and_ends_with_recruit()
+    {
+        var scripts = DefaultScripts.Create();
+        scripts.Add(new MessageTemplate { Title = "Extra", Text = "x", Step = 3 });
+        Assert.Equal(1, Workflow.Current(null, scripts));
+        Opened("A A");
+        var record = history.Find("A A@Odin")!;
+        Assert.Equal(2, Workflow.Current(record, scripts));
+        history.RecordAttempt("A A@Odin", "More Info", 2);
+        Assert.Equal(3, Workflow.Current(record, scripts));
+        history.RecordAttempt("A A@Odin", "Extra", 3);
+        Assert.Equal(Workflow.Recruit, Workflow.Current(record, scripts));
+        history.Record("A A@Odin", ContactStatus.Invited, "", Now);
+        Assert.Equal(Workflow.Finished, Workflow.Current(record, scripts));
+        history.Record("B B@Odin", ContactStatus.Contacted, "", Now);
+        Assert.Equal(2, Workflow.Current(history.Find("B B@Odin"), scripts));
+    }
+
+    [Fact]
+    public void Versions_take_turns_unless_one_is_picked()
+    {
+        var scripts = DefaultScripts.Create();
+        var picked = new System.Collections.Generic.Dictionary<int, string>();
+        string Pick() => Workflow.Pick(scripts, 1, board, picked)!.Title;
+        Assert.Equal("Message 1", Pick());
+        board.CountSent("Message 1", 1);
+        Assert.Equal("Message 2", Pick());
+        picked[1] = "Message 1";
+        Assert.Equal("Message 1", Pick());
+    }
+
+    [Fact]
+    public void Upgrade_builds_a_workflow_and_keeps_written_text()
+    {
+        System.Collections.Generic.List<MessageTemplate> scripts =
+        [
+            new() { Title = "Initiate", OnlyNew = true, Text = "mine" },
+            new() { Title = "Our FC", Text = "info" },
+            new() { Title = "Raid", Text = "raid" },
+        ];
+        var renamed = Workflow.Upgrade(scripts);
+        Assert.Equal([("Message 1", 1), ("Message 2", 1), ("Our FC", 2), ("Raid", 0)], scripts.Select(x => (x.Title, x.Step)));
+        Assert.Equal("mine", scripts[0].Text);
+        Assert.Equal("Message 1", renamed["Initiate"]);
+    }
+
+    [Fact]
+    public void Default_messages_fit_in_one_tell()
+    {
+        foreach (var script in DefaultScripts.Create())
+            Assert.True(TellBuilder.TryBuild(script.Text, "Abcdefghijklmn Opqrs", "Zalera Longname", out _, out var error), error);
     }
 }

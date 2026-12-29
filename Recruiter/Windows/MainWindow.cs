@@ -13,12 +13,6 @@ namespace Recruiter.Windows;
 
 public sealed class MainWindow : Window
 {
-    private static readonly Vector4 Green = new(0.35f, 0.85f, 0.40f, 1f);
-    private static readonly Vector4 Red = new(0.95f, 0.35f, 0.35f, 1f);
-    private static readonly Vector4 Amber = new(1f, 0.55f, 0.15f, 1f);
-    private static readonly Vector4 Blue = new(0.40f, 0.70f, 1f, 1f);
-    private static readonly Vector4 Lavender = new(0.72f, 0.64f, 1f, 1f);
-    private static readonly Vector4 Yellow = new(1f, 0.90f, 0.20f, 1f);
     private const int ReplyPreviewLength = 45;
 
     private readonly Configuration config;
@@ -26,19 +20,25 @@ public sealed class MainWindow : Window
     private readonly PlayerSearch search;
     private readonly MessageSender sender;
     private readonly CompanyInviter inviter;
+    private readonly JoinTracker joins;
+    private readonly NextUpPanel nextUp;
+    private readonly WorkflowPanel workflow;
+    private readonly MiniWindow miniWindow;
+    private readonly ToolsWindow toolsWindow;
     private readonly Selection selection = new();
     private ProspectColumn sortColumn = ProspectColumn.Name;
     private bool sortDescending;
     private bool hideInCompany;
     private bool homeWorldOnly;
     private bool editorOpen;
+    private bool openEditor;
     private int selectTab = -1;
     private bool limitHit;
     private bool saveNeeded;
     private (string Key, DateTime Utc) shownChat;
 
     public MainWindow(Configuration config, ContactHistory history, PlayerSearch search, MessageSender sender,
-        CompanyInviter inviter)
+        CompanyInviter inviter, JoinTracker joins, NextUpPanel nextUp, WorkflowPanel workflow, MiniWindow miniWindow, ToolsWindow toolsWindow)
         : base("Recruiter###RecruiterMain")
     {
         this.config = config;
@@ -46,17 +46,43 @@ public sealed class MainWindow : Window
         this.search = search;
         this.sender = sender;
         this.inviter = inviter;
+        this.joins = joins;
+        this.nextUp = nextUp;
+        this.workflow = workflow;
+        this.miniWindow = miniWindow;
+        this.toolsWindow = toolsWindow;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(760, 600),
+            MinimumSize = new Vector2(860, 760),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue),
         };
     }
 
-    private bool IsBusy => search.IsRunning || sender.IsSending || inviter.IsRunning;
+    private bool IsBusy => nextUp.IsBusy;
+
+    private static string HomeWorld => Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText() ?? string.Empty;
 
     // These two start switched on every time the window opens, so they are not saved.
     public override void OnOpen() => hideInCompany = homeWorldOnly = true;
+
+    public void AddStep()
+    {
+        openEditor = true;
+        AddScript(Workflow.Steps(config.Messages).LastOrDefault() + 1);
+    }
+
+    private void AddScript(int step)
+    {
+        selectTab = config.Messages.Count;
+        config.Messages.Add(new MessageTemplate { Title = $"Script {selectTab + 1}", Step = step });
+        saveNeeded = true;
+    }
+
+    public void ShowPlayer(string key)
+    {
+        IsOpen = true;
+        selection.SelectOnly(key);
+    }
 
     public override void Draw()
     {
@@ -71,12 +97,19 @@ public sealed class MainWindow : Window
 
         var players = ProspectList.Build(search.Results, IsVisible, history, DateTime.UtcNow);
         var sorted = ProspectSort.Sort(players, sortColumn, sortDescending,
-            p => Describe(p).Label, p => history.Find(p.Key)?.LastReply ?? string.Empty);
+            p => Describe(p).Label, p => history.Find(p.Key)?.LastReply ?? string.Empty,
+            p => ProspectScore.Of(p, HomeWorld));
         var visible = ProspectList.Prioritize(sorted, history);
         var keys = visible.Select(p => p.Key).ToList();
         selection.Prune(keys);
 
         var chosen = selection.Count == 1 ? visible.Find(p => selection.Contains(p.Key)) : null;
+        nextUp.Focus = chosen?.Key;
+        nextUp.Draw();
+        ImGui.Separator();
+        workflow.Draw(chosen ?? nextUp.Player);
+        ImGui.Separator();
+
         var chat = chosen == null ? null : history.Find(chosen.Key)?.Chat;
         if (chat?.Count == 0)
             chat = null;
@@ -97,17 +130,24 @@ public sealed class MainWindow : Window
     private bool IsVisible(Prospect p) =>
         !(config.HideContacted && history.WasContacted(p.Key))
         && !(hideInCompany && p.CompanyTag.Length > 0)
-        && !(homeWorldOnly && p.World != Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText());
+        && !(homeWorldOnly && p.World != HomeWorld);
 
     private (string Label, Vector4 Color) Describe(Prospect player)
     {
         var record = history.Find(player.Key);
+        if (record?.DoNotContact == true)
+            return ("Do not contact", Theme.Red);
+        if (record?.Shared == true && record.Script.Length == 0 && record.Status == ContactStatus.Contacted)
+            return ("Yes (other officer)", Theme.Red);
+        if (history.IsFollowUpDue(player.Key, DateTime.UtcNow))
+            return ("Yes, follow up?", Theme.Amber);
         return record?.Status switch
         {
-            null => ("No", Green),
-            ContactStatus.Contacted => (record.Script.Length > 0 ? $"Yes ({record.Script})" : "Yes", Red),
-            ContactStatus.Invited => ("Invited", Blue),
-            _ => ("Unconfirmed", Amber),
+            null => ("No", Theme.Green),
+            ContactStatus.Joined => ("Joined!", Theme.Blue),
+            ContactStatus.Contacted => (record.Script.Length > 0 ? $"Yes ({record.Script})" : "Yes", Theme.Red),
+            ContactStatus.Invited => ("Invited", Theme.Blue),
+            _ => ("Unconfirmed", Theme.Amber),
         };
     }
 
@@ -150,13 +190,19 @@ public sealed class MainWindow : Window
             ImGui.SameLine();
         }
 
+        if (ImGui.Button("Answers, scoreboard, sharing"))
+            toolsWindow.Toggle();
+        ImGui.SameLine();
+        if (ImGui.Button("Mini window"))
+            miniWindow.Toggle();
+        ImGui.SameLine();
         ImGui.TextUnformatted(search.Status);
 
         var waiting = history.WaitingCount;
         if (waiting > 0)
         {
             ImGui.SameLine();
-            ImGui.TextColored(Lavender, waiting == 1 ? "1 reply to answer" : $"{waiting} replies to answer");
+            ImGui.TextColored(Theme.Lavender, waiting == 1 ? "1 reply to answer" : $"{waiting} replies to answer");
         }
 
         var hideContacted = config.HideContacted;
@@ -184,13 +230,14 @@ public sealed class MainWindow : Window
         // Fixed fit without Resizable keeps every column exactly as wide as its longest text.
         const ImGuiTableFlags flags = ImGuiTableFlags.ScrollY | ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInner
                                       | ImGuiTableFlags.Sortable | ImGuiTableFlags.SizingFixedFit;
-        using var table = ImRaii.Table("prospectsWithActivity", 10, flags, new Vector2(0, -footerHeight));
+        using var table = ImRaii.Table("prospectsWithFit", 11, flags, new Vector2(0, -footerHeight));
         if (!table)
             return;
 
         // The order must match ProspectColumn, which is how a clicked header is recognised.
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableSetupColumn("#", ImGuiTableColumnFlags.NoSort);
+        ImGui.TableSetupColumn("Fit", ImGuiTableColumnFlags.PreferSortDescending);
         ImGui.TableSetupColumn("Reached out");
         ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.DefaultSort);
         ImGui.TableSetupColumn("Reply");
@@ -213,7 +260,7 @@ public sealed class MainWindow : Window
 
             ImGui.TableNextRow();
             ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(
-                record?.Waiting == true ? Lavender with { W = ReplyAlpha() } : isAfk ? Yellow with { W = 0.25f } : color with { W = 0.18f }));
+                record?.Waiting == true ? Theme.Lavender with { W = ReplyAlpha() } : isAfk ? Theme.Yellow with { W = 0.25f } : color with { W = 0.18f }));
 
             ImGui.TableNextColumn();
             if (ImGui.Selectable($"{i + 1}", selection.Contains(player.Key), ImGuiSelectableFlags.SpanAllColumns))
@@ -227,6 +274,9 @@ public sealed class MainWindow : Window
             DrawRowMenu(player, record);
 
             ImGui.TableNextColumn();
+            ImGui.TextUnformatted($"{ProspectScore.Of(player, HomeWorld)}");
+
+            ImGui.TableNextColumn();
             ImGui.TextColored(color, label);
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(player.Name);
@@ -235,9 +285,9 @@ public sealed class MainWindow : Window
             ImGui.TableNextColumn();
             ImGui.TextColored(player.Activity switch
             {
-                PlayerActivity.Afk => Yellow,
-                PlayerActivity.Busy => Amber,
-                _ => Green,
+                PlayerActivity.Afk => Theme.Yellow,
+                PlayerActivity.Busy => Theme.Amber,
+                _ => Theme.Green,
             }, isAfk ? "** AFK **" : player.ActivityText);
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(player.KindText);
@@ -275,10 +325,10 @@ public sealed class MainWindow : Window
         var preview = reply.Length > ReplyPreviewLength ? $"{reply[..ReplyPreviewLength]}..." : reply;
         var (hint, color) = ReplyToneGuess.Guess(reply) switch
         {
-            ReplyTone.Yes => ("[Yes?] ", Green),
-            ReplyTone.No => ("[No?] ", Red),
-            ReplyTone.Question => ("[Question] ", Blue),
-            _ => (string.Empty, Lavender),
+            ReplyTone.Yes => ("[Yes?] ", Theme.Green),
+            ReplyTone.No => ("[No?] ", Theme.Red),
+            ReplyTone.Question => ("[Question] ", Theme.Blue),
+            _ => (string.Empty, Theme.Lavender),
         };
         if (record.Waiting)
             ImGui.TextColored(color, hint + preview);
@@ -301,6 +351,7 @@ public sealed class MainWindow : Window
         return record.Status switch
         {
             ContactStatus.Contacted => $"Contacted {when}",
+            ContactStatus.Joined => $"Joined your Free Company {record.JoinedUtc?.ToLocalTime():g}",
             ContactStatus.Invited => $"Invited to your Free Company {when}",
             _ => $"Tried {when}, but the game did not show the message going out.\nThey may be busy, offline or in a duty. Right-click to allow another try.",
         };
@@ -324,7 +375,20 @@ public sealed class MainWindow : Window
             config.Save();
         }
 
-        if (record != null && ImGui.MenuItem("Mark as not contacted"))
+        if (record is { Status: not ContactStatus.Joined } && ImGui.MenuItem("Mark as joined"))
+        {
+            // Also for invites the plugin did not see being accepted.
+            joins.MarkJoined(player.Key);
+        }
+
+        var blocked = record?.DoNotContact == true;
+        if (ImGui.MenuItem(blocked ? "Allow contact again" : "Do not contact"))
+        {
+            history.SetDoNotContact(player.Key, !blocked, DateTime.UtcNow);
+            config.Save();
+        }
+
+        if (record != null && !blocked && ImGui.MenuItem("Mark as not contacted"))
         {
             history.Forget(player.Key);
             config.Save();
@@ -343,7 +407,7 @@ public sealed class MainWindow : Window
         using var wrap = ImRaii.TextWrapPos(0f);
         foreach (var line in chat)
         {
-            using var color = ImRaii.PushColor(ImGuiCol.Text, line.FromThem ? Lavender : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
+            using var color = ImRaii.PushColor(ImGuiCol.Text, line.FromThem ? Theme.Lavender : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
             ImGui.TextUnformatted($"[{line.Utc.ToLocalTime():t}] {(line.FromThem ? player.Name : "You")}: {line.Text}");
         }
 
@@ -434,7 +498,7 @@ public sealed class MainWindow : Window
     private void DrawRecruitButton(int index, List<Prospect> selected, Vector2 size)
     {
         using (ImRaii.Disabled(selected.Count != 1))
-        using (ImRaii.PushColor(ImGuiCol.Button, Blue with { W = 0.45f }))
+        using (ImRaii.PushColor(ImGuiCol.Button, Theme.Blue with { W = 0.45f }))
         {
             if (ImGui.Button($"{index + 1}) Recruit###recruit", size))
             {
@@ -449,6 +513,9 @@ public sealed class MainWindow : Window
 
     private void DrawEditor()
     {
+        if (openEditor)
+            ImGui.SetNextItemOpen(true);
+        openEditor = false;
         editorOpen = ImGui.CollapsingHeader("Edit scripts");
         if (!editorOpen)
             return;
@@ -472,6 +539,8 @@ public sealed class MainWindow : Window
                 script.Title = title;
             saveNeeded |= ImGui.IsItemDeactivatedAfterEdit();
 
+            ImGui.SameLine();
+            DrawStepChoice(script);
             script.Text = EditText($"##text{i}", script.Text, 4);
 
             var onlyNew = script.OnlyNew;
@@ -503,16 +572,51 @@ public sealed class MainWindow : Window
             }
         }
 
+        using (var tab = ImRaii.TabItem("Follow-up###tabFollowUp"))
+        {
+            if (tab)
+            {
+                ImGui.TextDisabled("Offered once, a day after a message nobody answered. Empty turns it off.");
+                config.FollowUpText = EditText("##followUpText", config.FollowUpText, 4);
+            }
+        }
+
+        using (var tab = ImRaii.TabItem("Welcome###tabWelcome"))
+        {
+            if (tab)
+            {
+                ImGui.TextDisabled("Offered when an invited player joins. Empty turns it off.");
+                config.WelcomeText = EditText("##welcomeText", config.WelcomeText, 4);
+            }
+        }
+
         if (ImGui.TabItemButton("+ Add script", ImGuiTabItemFlags.Trailing))
         {
-            selectTab = config.Messages.Count;
-            config.Messages.Add(new MessageTemplate { Title = $"Script {selectTab + 1}" });
-            saveNeeded = true;
+            AddScript(0);
         }
 
         if (delete >= 0)
         {
             config.Messages.RemoveAt(delete);
+            saveNeeded = true;
+        }
+    }
+
+    /// <summary>Scripts that share a step are versions of one message, which take turns.</summary>
+    private void DrawStepChoice(MessageTemplate script)
+    {
+        static string Name(int step) => step == 0 ? "Not in the workflow" : $"Workflow step {step}";
+
+        ImGui.SetNextItemWidth(180 * ImGuiHelpers.GlobalScale);
+        using var combo = ImRaii.Combo("###step", Name(script.Step));
+        if (!combo)
+            return;
+        var last = Workflow.Steps(config.Messages).LastOrDefault();
+        for (var step = 0; step <= last + 1; step++)
+        {
+            if (!ImGui.Selectable(Name(step), step == script.Step))
+                continue;
+            script.Step = step;
             saveNeeded = true;
         }
     }
@@ -535,7 +639,7 @@ public sealed class MainWindow : Window
         }
 
         if (limitHit)
-            ImGui.TextColored(Amber, $"You can select up to {Selection.Max} players.");
+            ImGui.TextColored(Theme.Amber, $"You can select up to {Selection.Max} players.");
         else if (sender.IsSending)
             ImGui.TextUnformatted(sender.Status);
         else if (inviter.Status.Length > 0)

@@ -14,6 +14,9 @@ public enum ContactStatus
 
     /// <summary>A Free Company invite was sent. Saved as a number, so new values go at the end.</summary>
     Invited,
+
+    /// <summary>They are now a member.</summary>
+    Joined,
 }
 
 [Serializable]
@@ -42,12 +45,34 @@ public sealed class ContactRecord
 
     /// <summary>They replied and have not been answered yet.</summary>
     public bool Waiting { get; set; }
+
+    /// <summary>Never message or invite this player.</summary>
+    public bool DoNotContact { get; set; }
+
+    /// <summary>Added from another officer's list.</summary>
+    public bool Shared { get; set; }
+
+    /// <summary>The script that started the conversation, which gets the credit when they join.</summary>
+    public string FirstScript { get; set; } = string.Empty;
+
+    /// <summary>Every script that was tried, confirmed or not.</summary>
+    public List<string> SentScripts { get; set; } = [];
+
+    /// <summary>The furthest workflow step they got.</summary>
+    public int Step { get; set; }
+
+    public bool ReplyCounted { get; set; }
+    public DateTime? JoinedUtc { get; set; }
 }
 
 /// <summary>Who has been contacted before. Keys are "Name@World".</summary>
-public sealed class ContactHistory(Dictionary<string, ContactRecord> records)
+public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Scoreboard scoreboard)
 {
     public const int MaxChatLines = 30;
+
+    private static readonly TimeSpan FollowUpAfter = TimeSpan.FromHours(24);
+    private static readonly TimeSpan FollowUpUntil = TimeSpan.FromDays(14);
+    private static readonly TimeSpan WelcomeUntil = TimeSpan.FromDays(3);
 
     public int WaitingCount => records.Values.Count(r => r.Waiting);
 
@@ -60,9 +85,114 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records)
         if (!records.TryGetValue(key, out var record))
             records[key] = record = new ContactRecord();
         record.LastContactUtc = utcNow;
-        record.Status = status;
         record.Message = message;
         record.Script = script;
+        record.ReplyCounted = false;
+
+        // Talking to someone who was invited or joined does not undo that.
+        if (record.Status is not (ContactStatus.Invited or ContactStatus.Joined) || status == ContactStatus.Invited)
+            record.Status = status;
+        if (script.Length == 0)
+            return;
+        if (record.FirstScript.Length == 0)
+            record.FirstScript = script;
+        if (status == ContactStatus.Contacted)
+            scoreboard.CountSent(script, utcNow.ToLocalTime().Hour);
+    }
+
+    /// <summary>Remembers a script before it is sent, so an unconfirmed one is not suggested again.</summary>
+    public void RecordAttempt(string key, string script, int step = 0)
+    {
+        if (!records.TryGetValue(key, out var record))
+            return;
+        record.Step = Math.Max(record.Step, step);
+        if (!record.SentScripts.Contains(script))
+            record.SentScripts.Add(script);
+    }
+
+    public bool IsDoNotContact(string key) => records.TryGetValue(key, out var record) && record.DoNotContact;
+
+    public void SetDoNotContact(string key, bool value, DateTime utcNow)
+    {
+        if (!records.TryGetValue(key, out var record))
+            records[key] = record = new ContactRecord { LastContactUtc = utcNow };
+        record.DoNotContact = value;
+        record.Waiting = false;
+    }
+
+    /// <summary>They got a script a day or more ago, never replied, and were not reminded yet.</summary>
+    public bool IsFollowUpDue(string key, DateTime utcNow) =>
+        records.TryGetValue(key, out var r) && r is { Status: ContactStatus.Contacted, DoNotContact: false, LastReplyUtc: null }
+        && r.Script.Length > 0 && !r.SentScripts.Contains(SpecialScripts.FollowUp)
+        && utcNow - r.LastContactUtc >= FollowUpAfter && utcNow - r.LastContactUtc <= FollowUpUntil;
+
+    public IEnumerable<string> Invited => records.Where(r => r.Value.Status == ContactStatus.Invited).Select(r => r.Key);
+
+    /// <returns>False when they were already known to have joined.</returns>
+    public bool MarkJoined(string key, DateTime utcNow)
+    {
+        if (!records.TryGetValue(key, out var record) || record.Status == ContactStatus.Joined)
+            return false;
+        record.Status = ContactStatus.Joined;
+        record.JoinedUtc = utcNow;
+        if (record.FirstScript.Length > 0)
+            scoreboard.CountJoin(record.FirstScript);
+        return true;
+    }
+
+    public bool NeedsWelcome(string key, DateTime utcNow) => records.TryGetValue(key, out var r) && NeedsWelcome(r, utcNow);
+
+    public IEnumerable<string> NeedingWelcome(DateTime utcNow) => records.Where(r => NeedsWelcome(r.Value, utcNow)).Select(r => r.Key);
+
+    private static bool NeedsWelcome(ContactRecord r, DateTime utcNow) =>
+        r is { Status: ContactStatus.Joined, DoNotContact: false } && utcNow - r.JoinedUtc <= WelcomeUntil
+        && !r.SentScripts.Contains(SpecialScripts.Welcome);
+
+    /// <summary>Fills in what version 2 did not save, so old contacts count and scripts are not repeated.</summary>
+    public void UpgradeRecords(IReadOnlyDictionary<string, string> renamed, IReadOnlyList<MessageTemplate> scripts)
+    {
+        foreach (var record in records.Values.Where(r => r.Script.Length > 0 && r.SentScripts.Count == 0))
+        {
+            record.Script = renamed.GetValueOrDefault(record.Script, record.Script);
+            record.Step = scripts.FirstOrDefault(s => s.Title == record.Script)?.Step ?? 0;
+            record.FirstScript = record.Script;
+            record.SentScripts.Add(record.Script);
+            if (record.Status == ContactStatus.Unconfirmed)
+                continue;
+            var hour = record.LastContactUtc.ToLocalTime().Hour;
+            scoreboard.CountSent(record.Script, hour);
+            record.ReplyCounted = record.LastReplyUtc != null;
+            if (record.ReplyCounted)
+                scoreboard.CountReply(record.Script, hour);
+        }
+    }
+
+    public IEnumerable<SharedContact> Export() =>
+        records.Select(r => new SharedContact(r.Key, r.Value.LastContactUtc, r.Value.DoNotContact));
+
+    /// <summary>Adds players another officer contacted. What is already known here is kept.</summary>
+    /// <returns>How many players were new.</returns>
+    public int Import(IEnumerable<SharedContact> contacts, DateTime utcNow)
+    {
+        var added = 0;
+        foreach (var contact in contacts)
+        {
+            if (records.TryGetValue(contact.Player, out var known))
+            {
+                known.DoNotContact |= contact.DoNotContact;
+                continue;
+            }
+
+            records[contact.Player] = new ContactRecord
+            {
+                LastContactUtc = contact.LastContactUtc < utcNow ? contact.LastContactUtc : utcNow,
+                DoNotContact = contact.DoNotContact,
+                Shared = true,
+            };
+            added++;
+        }
+
+        return added;
     }
 
     public bool IsWaiting(string key) => records.TryGetValue(key, out var record) && record.Waiting;
@@ -79,8 +209,19 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records)
         record.Waiting = true;
 
         // A reply proves that the message arrived.
+        var hour = record.LastContactUtc.ToLocalTime().Hour;
         if (record.Status == ContactStatus.Unconfirmed)
+        {
             record.Status = ContactStatus.Contacted;
+            if (record.Script.Length > 0)
+                scoreboard.CountSent(record.Script, hour);
+        }
+
+        if (record.Script.Length > 0 && !record.ReplyCounted)
+        {
+            record.ReplyCounted = true;
+            scoreboard.CountReply(record.Script, hour);
+        }
     }
 
     /// <summary>Any tell to them counts as an answer, including one typed by hand.</summary>

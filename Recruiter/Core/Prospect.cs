@@ -29,6 +29,12 @@ public sealed record Prospect(
     string CompanyTag,
     PlayerActivity Activity)
 {
+    /// <summary>On a free trial, so they cannot join a Free Company.</summary>
+    public bool IsTrial { get; init; }
+
+    /// <summary>Speaks the language this game client uses.</summary>
+    public bool SharesLanguage { get; init; }
+
     /// <summary>Identifies the player in the contact history and in /tell.</summary>
     public string Key => $"{Name}@{World}";
 
@@ -36,7 +42,7 @@ public sealed record Prospect(
     {
         ProspectKind.None => string.Empty,
         ProspectKind.Returner => "Returner",
-        _ => "New",
+        _ => IsTrial ? "New (free trial)" : "New",
     };
 
     public string ActivityText => Activity switch

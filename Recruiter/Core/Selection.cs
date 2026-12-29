@@ -21,6 +21,13 @@ public sealed class Selection
         anchor = null;
     }
 
+    public void SelectOnly(string key)
+    {
+        selected.Clear();
+        selected.Add(key);
+        anchor = key;
+    }
+
     /// <param name="visible">Keys in the order they are shown.</param>
     /// <param name="key">The clicked row.</param>
     /// <param name="inRange">A Shift+click range skips rows this rejects. They can still be clicked one by one.</param>

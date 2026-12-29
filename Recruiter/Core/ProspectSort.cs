@@ -7,6 +7,7 @@ namespace Recruiter.Core;
 public enum ProspectColumn
 {
     Number,
+    Score,
     Status,
     Name,
     Reply,
@@ -20,13 +21,14 @@ public enum ProspectColumn
 
 public static class ProspectSort
 {
-    /// <summary>Sorts alphabetically by the text shown in a column, then by name.</summary>
+    /// <summary>Sorts alphabetically by the text shown in a column (Fit by its number), then by name.</summary>
     public static List<Prospect> Sort(
         IEnumerable<Prospect> players, ProspectColumn column, bool descending, Func<Prospect, string> statusText,
-        Func<Prospect, string> replyText)
+        Func<Prospect, string> replyText, Func<Prospect, int> score)
     {
         Func<Prospect, string> text = column switch
         {
+            ProspectColumn.Score => p => score(p).ToString("D3"),
             ProspectColumn.Status => statusText,
             ProspectColumn.Reply => replyText,
             ProspectColumn.Activity => p => p.ActivityText,

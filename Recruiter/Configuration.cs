@@ -9,7 +9,7 @@ namespace Recruiter;
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    private const int CurrentVersion = 2;
+    private const int CurrentVersion = 3;
 
     public int Version { get; set; } = CurrentVersion;
 
@@ -25,6 +25,17 @@ public sealed class Configuration : IPluginConfiguration
     public string InviteMessage { get; set; } =
         "Hi {first}, I just sent your Free Company invite! Click the small notification at the bottom right of your screen, then accept. On controller, press the touchpad/Select until the cursor is on it, then confirm. Missed it? It expires in about 5 minutes, so just reply here and I'll send a new one. Or right-click my character, choose View Company Profile, then Submit Application. Welcome!";
 
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+    public List<QuickAnswer> Answers { get; set; } = QuickAnswer.Defaults();
+
+    public string FollowUpText { get; set; } =
+        "Hi {first}, just checking in once! The Free Company invite is still open if you'd like it. No worries at all if not. Have fun out there!";
+
+    public string WelcomeText { get; set; } =
+        "Welcome to the Free Company, {first}! Say hi in chat by typing /fc and then your message. If you need help with anything, just ask. Happy to have you!";
+
+    public bool ShowMini { get; set; }
+    public Scoreboard Scoreboard { get; set; } = new();
     public Dictionary<string, ContactRecord> Contacts { get; set; } = [];
 
     public static Configuration Load()
@@ -32,7 +43,9 @@ public sealed class Configuration : IPluginConfiguration
         var config = Plugin.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         if (config.Version >= CurrentVersion)
             return config;
-        DefaultScripts.Upgrade(config.Messages);
+        if (config.Version < 2)
+            DefaultScripts.Upgrade(config.Messages);
+        new ContactHistory(config.Contacts, config.Scoreboard).UpgradeRecords(Workflow.Upgrade(config.Messages), config.Messages);
         config.Version = CurrentVersion;
         config.Save();
         return config;

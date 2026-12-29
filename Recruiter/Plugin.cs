@@ -1,3 +1,4 @@
+using System;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
@@ -29,21 +30,32 @@ public sealed class Plugin : IDalamudPlugin
     private readonly MessageSender sender;
     private readonly CompanyInviter inviter;
     private readonly ReplyInbox inbox;
+    private readonly JoinTracker joins;
+    private readonly NextUpPanel nextUp;
+    private readonly WorkflowPanel workflow;
     private readonly MainWindow mainWindow;
+    private readonly MiniWindow miniWindow;
 
     public Plugin()
     {
         var config = Configuration.Load();
-        var history = new ContactHistory(config.Contacts);
+        var history = new ContactHistory(config.Contacts, config.Scoreboard);
         sender = new MessageSender(config, history);
         inviter = new CompanyInviter(config, history, sender);
         inbox = new ReplyInbox(config, history);
-        mainWindow = new MainWindow(config, history, search, sender, inviter);
+        joins = new JoinTracker(config, history);
+        nextUp = new NextUpPanel(config, history, search, sender, inviter);
+        workflow = new WorkflowPanel(config, history, nextUp, sender, inviter);
+        var toolsWindow = new ToolsWindow(config, history);
+        miniWindow = new MiniWindow(config, history, nextUp, sender, inviter, () => mainWindow!.IsOpen = true);
+        mainWindow = new MainWindow(config, history, search, sender, inviter, joins, nextUp, workflow, miniWindow, toolsWindow);
         windows.AddWindow(mainWindow);
+        windows.AddWindow(miniWindow);
+        windows.AddWindow(toolsWindow);
 
-        Commands.AddHandler(CommandName, new CommandInfo((_, _) => mainWindow.Toggle())
+        Commands.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open or close Recruiter.",
+            HelpMessage = "Open or close Recruiter. \"/recruit mini\" does the same for the small window.",
         });
 
         PluginInterface.UiBuilder.Draw += windows.Draw;
@@ -51,14 +63,22 @@ public sealed class Plugin : IDalamudPlugin
         Framework.Update += OnUpdate;
         Chat.ChatMessage += sender.OnChatMessage;
         Chat.ChatMessage += inbox.OnChatMessage;
+        Chat.ChatMessage += joins.OnChatMessage;
         inbox.ReplyReceived += OnReply;
+        joins.Joined += OnJoined;
+        nextUp.ReadRequested += mainWindow.ShowPlayer;
+        workflow.AddStepRequested += mainWindow.AddStep;
         ClientState.Logout += OnLogout;
     }
 
     public void Dispose()
     {
         ClientState.Logout -= OnLogout;
+        workflow.AddStepRequested -= mainWindow.AddStep;
+        nextUp.ReadRequested -= mainWindow.ShowPlayer;
+        joins.Joined -= OnJoined;
         inbox.ReplyReceived -= OnReply;
+        Chat.ChatMessage -= joins.OnChatMessage;
         Chat.ChatMessage -= inbox.OnChatMessage;
         Chat.ChatMessage -= sender.OnChatMessage;
         Framework.Update -= OnUpdate;
@@ -73,11 +93,23 @@ public sealed class Plugin : IDalamudPlugin
         search.Update();
         inviter.Update();
         sender.Update();
+        joins.Update();
     }
+
+    private void OnCommand(string command, string arguments)
+    {
+        if (arguments.Trim().Equals("mini", StringComparison.OrdinalIgnoreCase))
+            miniWindow.Toggle();
+        else
+            mainWindow.Toggle();
+    }
+
+    private static void OnJoined(string name) =>
+        Chat.Print($"{name} joined your Free Company! Type {CommandName} to welcome them.", "Recruiter");
 
     private void OnReply(string name)
     {
-        if (!mainWindow.IsOpen)
+        if (!mainWindow.IsOpen && !miniWindow.IsOpen)
             Chat.Print($"{name} replied. Type {CommandName} to answer.", "Recruiter");
     }
 

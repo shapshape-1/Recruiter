@@ -18,7 +18,7 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
     private readonly List<string> unconfirmed = [];
     private DateTime nextSend;
 
-    private sealed record Tell(Prospect Player, string Command, string Script);
+    private sealed record Tell(Prospect Player, string Command, string Script, int Step);
 
     public bool IsSending => pending != null || queue.Count > 0;
     public string Status { get; private set; } = string.Empty;
@@ -34,6 +34,8 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
         {
             if (lines.Count == Selection.Max)
                 break;
+            if (history.IsDoNotContact(player.Key))
+                continue;
             if (script.OnlyNew && history.WasContacted(player.Key))
                 continue;
             if (!TryPrepare(player, script.Text, out var command, out var error))
@@ -42,11 +44,13 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
                 return;
             }
 
-            lines.Add(new Tell(player, command, script.Title));
+            lines.Add(new Tell(player, command, script.Title, script.Step));
         }
 
         foreach (var line in lines)
             queue.Enqueue(line);
+        if (lines.Count == 0)
+            Status = "Nobody to message: they were already contacted or are marked do not contact.";
         unconfirmed.Clear();
         nextSend = DateTime.UtcNow;
     }
@@ -65,7 +69,7 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
     /// <summary>Sends the accept instructions to a player who was just invited.</summary>
     public void SendFollowUp(Prospect player, string command)
     {
-        queue.Enqueue(new Tell(player, command, "Recruit"));
+        queue.Enqueue(new Tell(player, command, SpecialScripts.Recruit, 0));
         unconfirmed.Clear();
         nextSend = DateTime.UtcNow.AddSeconds(1);
     }
@@ -102,8 +106,10 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
         {
             // Recorded before sending: if anything goes wrong, nobody gets an opening message twice.
             history.Record(next.Player.Key, ContactStatus.Unconfirmed, next.Command, DateTime.UtcNow, next.Script);
-            config.Save();
         }
+
+        history.RecordAttempt(next.Player.Key, next.Script, next.Step);
+        config.Save();
 
         pending = next;
         nextSend = DateTime.UtcNow + Interval;
@@ -120,8 +126,6 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
             return;
 
         pending = null;
-        if (history.Find(sent.Player.Key)?.Status == ContactStatus.Invited)
-            return;
         history.Record(sent.Player.Key, ContactStatus.Contacted, sent.Command, DateTime.UtcNow, sent.Script);
         config.Save();
     }

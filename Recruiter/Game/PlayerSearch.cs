@@ -188,7 +188,11 @@ public sealed unsafe class PlayerSearch
                 entry.FCTagString.Trim(),
                 entry.State.HasFlag(OnlineStatus.AwayFromKeyboard) ? PlayerActivity.Afk
                 : entry.State.HasFlag(OnlineStatus.Busy) ? PlayerActivity.Busy
-                : PlayerActivity.Online);
+                : PlayerActivity.Online)
+            {
+                IsTrial = entry.State.HasFlag(OnlineStatus.TrialAdventurer),
+                SharesLanguage = ((int)entry.Languages & (1 << (int)Plugin.ClientState.ClientLanguage)) != 0,
+            };
             found[prospect.Key] = prospect;
         }
     }

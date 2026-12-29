@@ -60,6 +60,18 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
             return;
         }
 
+        if (history.IsDoNotContact(target.Key))
+        {
+            Status = $"{target.Name} is marked do not contact.";
+            return;
+        }
+
+        if (target.IsTrial)
+        {
+            Status = $"{target.Name} is on a free trial, so the game does not let them join a Free Company.";
+            return;
+        }
+
         if (target.World != Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText())
         {
             Status = $"{target.Name} is from {target.World}. Only players from your home world can join your Free Company.";
