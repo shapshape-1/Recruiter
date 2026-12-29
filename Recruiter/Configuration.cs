@@ -28,6 +28,9 @@ public sealed class Configuration : IPluginConfiguration
     [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public List<QuickAnswer> Answers { get; set; } = QuickAnswer.Defaults();
 
+    /// <summary>For invited players who ask what to do.</summary>
+    public string HowToAcceptText { get; set; } = SpecialScripts.HowToAcceptText;
+
     public string FollowUpText { get; set; } =
         "Hi {first}, just checking in once! The Free Company invite is still open if you'd like it. No worries at all if not. Have fun out there!";
 

@@ -28,6 +28,10 @@ public static class SpecialScripts
     public const string FollowUp = "Follow-up";
     public const string Welcome = "Welcome";
     public const string AiReply = "AI reply";
+    public const string HowToAccept = "How to accept the invite";
+
+    public const string HowToAcceptText =
+        "Look at the BOTTOM RIGHT of your screen for a small notification, {first}. Click it, then hit accept! On controller, press the touchpad/Select until your cursor is on it, then confirm. It runs out after about 5 minutes, so if it's gone just tell me and I'll send another :)";
 }
 
 public static class DefaultScripts

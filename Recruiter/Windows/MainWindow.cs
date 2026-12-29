@@ -540,6 +540,8 @@ public sealed class MainWindow : Window
             return;
         if (ImGui.MenuItem("Invite message"))
             workflow.Edit(SpecialScripts.Recruit);
+        if (ImGui.MenuItem(SpecialScripts.HowToAccept))
+            workflow.Edit(SpecialScripts.HowToAccept);
         if (ImGui.MenuItem("Welcome message"))
             workflow.Edit(SpecialScripts.Welcome);
     }

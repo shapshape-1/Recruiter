@@ -1042,4 +1042,8 @@ public class InviteByHandTests
         Assert.True(history.MarkJoined("A A@Odin", now));
         Assert.Empty(history.MayJoin);
     }
+
+    [Fact]
+    public void How_to_accept_fits_in_one_tell_for_any_name() => Assert.True(
+        TellBuilder.TryBuild(SpecialScripts.HowToAcceptText, "Abcdefghijklmn Opqrs", "Zalera Longname", out _, out var error), error);
 }

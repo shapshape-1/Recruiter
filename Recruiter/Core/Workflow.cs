@@ -135,7 +135,7 @@ public static class Workflow
     public static string UniqueTitle(IEnumerable<MessageTemplate> scripts, string wanted, MessageTemplate? self = null)
     {
         var taken = scripts.Where(s => s != self).Select(s => s.Title)
-            .Concat([SpecialScripts.Recruit, SpecialScripts.FollowUp, SpecialScripts.Welcome, SpecialScripts.AiReply]).ToHashSet();
+            .Concat([SpecialScripts.Recruit, SpecialScripts.FollowUp, SpecialScripts.Welcome, SpecialScripts.AiReply, SpecialScripts.HowToAccept]).ToHashSet();
         var title = wanted.Trim().Length > 0 ? wanted.Trim() : "Script";
         var name = title;
         for (var i = 2; taken.Contains(name); i++)

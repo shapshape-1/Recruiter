@@ -243,7 +243,8 @@ public sealed class WorkflowPanel(
     /// <summary>One item for each saved message, to send it to the player whose menu is open.</summary>
     public void DrawPlayerItems(Prospect player)
     {
-        foreach (var script in config.Messages.Where(s => s.Text.Trim().Length > 0))
+        var special = new MessageTemplate { Title = SpecialScripts.HowToAccept, Text = config.HowToAcceptText, Id = SpecialScripts.HowToAccept };
+        foreach (var script in config.Messages.Prepend(special).Where(s => s.Text.Trim().Length > 0))
         {
             var (to, problem) = Check(script.Id, [player]);
             using var id = ImRaii.PushId(script.Id);
@@ -316,6 +317,7 @@ public sealed class WorkflowPanel(
     {
         SpecialScripts.Recruit => config.InviteMessage,
         SpecialScripts.FollowUp => config.FollowUpText,
+        SpecialScripts.HowToAccept => config.HowToAcceptText,
         _ => config.WelcomeText,
     };
 
@@ -427,7 +429,7 @@ public sealed class WorkflowPanel(
             return;
 
         var script = config.Messages.Find(s => s.Id == editing);
-        if (script == null && editing is not (SpecialScripts.Recruit or SpecialScripts.FollowUp or SpecialScripts.Welcome))
+        if (script == null && editing is not (SpecialScripts.Recruit or SpecialScripts.FollowUp or SpecialScripts.Welcome or SpecialScripts.HowToAccept))
         {
             editing = string.Empty;
             return;
@@ -463,6 +465,7 @@ public sealed class WorkflowPanel(
             {
                 SpecialScripts.Recruit => "Invite message: sent right after the Free Company invite",
                 SpecialScripts.FollowUp => "Follow-up: offered once, a day after a message nobody answered. Empty turns it off.",
+                SpecialScripts.HowToAccept => "How to accept the invite: for anyone who asks what to do. Empty hides it.",
                 _ => "Welcome message: goes to Free Company chat, where everyone can see it.",
             });
         }
@@ -481,6 +484,8 @@ public sealed class WorkflowPanel(
                 config.InviteMessage = text;
             else if (editing == SpecialScripts.FollowUp)
                 config.FollowUpText = text;
+            else if (editing == SpecialScripts.HowToAccept)
+                config.HowToAcceptText = text;
             else
                 config.WelcomeText = text;
         }
