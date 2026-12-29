@@ -366,7 +366,8 @@ public sealed partial class MainWindow : Window
         if (record is { Waiting: true })
             return ("Your turn", Theme.Lavender);
         if (history.IsBlockedAutomatically(player.Key))
-            return (player.World != HomeWorld ? "Do not contact (other world)" : "Do not contact (in an FC)", Theme.Red);
+            return (player.World != HomeWorld ? "Do not contact (other world)"
+                : player.IsTrial ? "Do not contact (free trial)" : "Do not contact (in an FC)", Theme.Red);
         if (record?.DoNotContact == true)
             return ("Do not contact", Theme.Red);
         if (record?.Shared == true && record.Script.Length == 0 && record.Status == ContactStatus.Contacted)

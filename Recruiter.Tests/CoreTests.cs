@@ -285,6 +285,13 @@ public class ReplyTests
         Assert.False(history.WasContacted("Taken A@Odin"));
         Assert.Equal((1, 0), (history.Totals().Contacted, history.Totals().DoNotContact));
 
+        // On a free trial, until they buy the game.
+        var trial = Prospect.FromKey("Trial A@Odin") with { IsTrial = true };
+        Assert.Equal(1, history.BlockUnavailable([trial], "Odin"));
+        Assert.True(history.IsDoNotContact(trial.Key));
+        Assert.Equal(1, history.BlockUnavailable([trial with { IsTrial = false }], "Odin"));
+        Assert.False(history.IsDoNotContact(trial.Key));
+
         // They left their Free Company, and later joined another one.
         history.SetDoNotContact("Said No@Odin", true, Now);
         Assert.Equal(1, history.BlockUnavailable([Prospect.FromKey("Taken A@Odin"), Prospect.FromKey("Said No@Odin")], "Odin"));

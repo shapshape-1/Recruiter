@@ -28,7 +28,7 @@ Your list is saved when you close the game. People who were not seen online for 
 
 The **Database** tab has everyone you ever found or contacted, and nobody leaves it. Click a name to see what you sent them and read your conversation, up to the latest 200 lines. The box above the list finds names, worlds, zones, FC tags and words from a conversation. Click a column title to sort. Everything is saved on your own computer.
 
-People you never contacted who are in a Free Company or from another world are marked **Do not contact** after each search. When a later search finds that someone left their Free Company, the mark goes away by itself. To undo it sooner, right-click them and choose **Allow contact again**. Marks you set yourself always stay.
+People you never contacted who are in a Free Company, from another world or on a free trial are marked **Do not contact** after each search. When a later search finds that someone left their Free Company or bought the game, the mark goes away by itself. To undo it sooner, right-click them and choose **Allow contact again**. Marks you set yourself always stay.
 
 If nobody is found, press Search in the game's own Player Search window, and those players show up in Recruiter.
 

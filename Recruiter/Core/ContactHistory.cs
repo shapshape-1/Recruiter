@@ -168,7 +168,7 @@ public sealed class ContactHistory
     public int BlockedAutomatically => unavailable.Values.Count(blocked => blocked);
 
     /// <summary>
-    /// Marks everyone who is in a Free Company or from another world as do not contact. Leaves out anyone who was
+    /// Marks everyone who is in a Free Company, from another world or on a free trial as do not contact. Leaves out anyone who was
     /// contacted before, because they may be a member or in a conversation, and anyone the user allowed again.
     /// Whoever can join now, such as someone who left their Free Company, is unmarked.
     /// </summary>
@@ -181,7 +181,7 @@ public sealed class ContactHistory
         var count = 0;
         foreach (var player in players)
         {
-            var changed = player.CompanyTag.Length > 0 || player.World != homeWorld
+            var changed = player.CompanyTag.Length > 0 || player.World != homeWorld || player.IsTrial
                 ? !records.ContainsKey(player.Key) && unavailable.TryAdd(player.Key, true)
                 : IsBlockedAutomatically(player.Key) && unavailable.Remove(player.Key);
             if (changed)
