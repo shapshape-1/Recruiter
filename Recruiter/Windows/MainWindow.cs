@@ -463,10 +463,9 @@ public sealed class MainWindow : Window
     {
         var script = config.Messages[index];
         var recipients = script.OnlyNew ? selected.Where(p => IsNew(p.Key)).ToList() : selected;
-        var count = recipients.Count > 0 ? $" ({recipients.Count})" : string.Empty;
         using (ImRaii.Disabled(recipients.Count == 0))
         {
-            if (ImGui.Button($"{index + 1}) {script.Title}{count}###script{index}", size))
+            if (ImGui.Button($"{index + 1}) {script.Title}###script{index}", size))
             {
                 config.Save();
                 inviter.ClearStatus();
