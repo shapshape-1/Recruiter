@@ -14,7 +14,6 @@ namespace Recruiter.Windows;
 public sealed class NextUpPanel(
     Configuration config, ContactHistory history, PlayerSearch search, MessageSender sender, CompanyInviter inviter)
 {
-    private const int MaxExamples = 8;
     private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(0.25);
 
     // Ignores a double click, or a click meant for a suggestion that has just been replaced.
@@ -124,13 +123,11 @@ public sealed class NextUpPanel(
     {
         if (history.Find(player.Key) is not { Draft.Length: > 0 } record || record.Draft.Trim() == record.OriginalDraft)
             return;
-        config.AiExamples.Add(new AiExample
+        AiExample.Add(config.AiExamples, new AiExample
         {
             Theirs = AiPrompt.HideName(record.LastReply, player.Name),
             Yours = AiPrompt.HideName(record.Draft.Trim(), player.Name),
         });
-        if (config.AiExamples.Count > MaxExamples)
-            config.AiExamples.RemoveAt(0);
         config.Save();
     }
 

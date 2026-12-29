@@ -20,6 +20,11 @@ public sealed class ToolsWindow : Window
     private string shareStatus = string.Empty;
     private bool saveNeeded;
     private string faqText;
+    private bool tryOpen;
+    private string question = string.Empty;
+    private ChatLine? correcting;
+    private string correction = string.Empty;
+    private bool taught;
 
     public ToolsWindow(Configuration config, ContactHistory history, AiDrafter ai)
         : base("Recruiter: AI, answers, scoreboard and sharing###RecruiterTools")
@@ -90,7 +95,7 @@ public sealed class ToolsWindow : Window
 
             ImGui.SameLine();
             if (ImGui.Button("Try it"))
-                ai.Test();
+                tryOpen = !tryOpen;
             ImGui.SameLine();
             using (ImRaii.Disabled(!ImGui.GetIO().KeyCtrl))
             {
@@ -111,7 +116,11 @@ public sealed class ToolsWindow : Window
                 Util.OpenLink("https://platform.claude.com/keys/api-keys");
             ImGui.TextWrapped("Press Create key. If it asks how to connect, choose Somewhere else. Name it Recruiter, pick yourself as the linked account and one workspace as the scope, then copy the key. It is shown only once.");
             if (ImGui.Button("3. Paste my key"))
+            {
                 ai.SetKey(ImGui.GetClipboardText());
+                tryOpen = true;
+            }
+
             ImGui.TextWrapped("That's it. Never share the key with anyone: whoever has it can spend your credit.");
         }
 
@@ -124,11 +133,114 @@ public sealed class ToolsWindow : Window
         if (ai is { Failed: true, HasKey: true } && ImGui.Button("Try again"))
             ai.Retry();
 
+        if (tryOpen && ai.HasKey)
+            DrawPractice();
+        DrawLearned();
+
         ImGui.Separator();
         ImGui.TextUnformatted("How replies should sound");
         config.AiStyle = EditBox("##style", config.AiStyle, 600, 3);
         ImGui.TextDisabled($"Estimated cost so far: ${config.AiSpent:0.0000}");
         ImGui.TextWrapped("While this is on, your conversations with players who reply are sent to Anthropic to write the answers. Their names are left out.");
+    }
+
+    private void DrawLearned()
+    {
+        if (config.AiExamples.Count == 0 || !ImGui.CollapsingHeader($"What the AI learned from you ({config.AiExamples.Count})###learned"))
+            return;
+        ImGui.TextDisabled("It reads these before every reply. Drafts you edit before sending are added too, and the oldest of those make room for new ones.");
+        AiExample? removed = null;
+        for (var i = config.AiExamples.Count - 1; i >= 0; i--)
+        {
+            using var id = ImRaii.PushId(i);
+            var example = config.AiExamples[i];
+            if (ImGui.SmallButton("Forget"))
+                removed = example;
+            ImGui.SameLine();
+            ImGui.TextColored(Theme.Lavender, example.Theirs);
+            ImGui.TextWrapped(example.Yours);
+        }
+
+        if (removed == null)
+            return;
+        config.AiExamples.Remove(removed);
+        config.Save();
+    }
+
+    private void DrawPractice()
+    {
+        ImGui.Separator();
+        ImGui.TextUnformatted("Ask something the way a player would. Only you see this, nothing is sent in game.");
+        ImGui.SetNextItemWidth(-(130 * ImGuiHelpers.GlobalScale));
+        var enter = ImGui.InputTextWithHint("##question", "do you guys have a house?", ref question, 300, ImGuiInputTextFlags.EnterReturnsTrue);
+        ImGui.SameLine();
+        using (ImRaii.Disabled(ai.IsBusy || question.Trim().Length == 0))
+        {
+            if ((ImGui.Button("Ask", new Vector2(-1, 0)) || enter) && !ai.IsBusy && question.Trim().Length > 0)
+            {
+                // The newest FAQ, even if it was not saved yet.
+                config.AiAbout = faqText;
+                ai.Ask(question);
+                question = string.Empty;
+            }
+        }
+
+        ImGui.TextDisabled("Each question uses a little of your API credit, usually well under a cent."
+                           + (ai.PracticeCost > 0 ? $" The last one cost about ${ai.PracticeCost:0.0000}." : string.Empty));
+
+        var practice = ai.Practice;
+        var answered = practice.Chat.Count > 0 && !practice.Chat[^1].FromThem ? practice.Chat[^1] : null;
+        if (answered != correcting)
+        {
+            correcting = answered;
+            correction = answered?.Text ?? string.Empty;
+            taught = false;
+        }
+
+        foreach (var line in practice.Chat.TakeLast(8))
+        {
+            // The last reply can be edited below instead.
+            if (line == answered)
+                continue;
+            using var color = ImRaii.PushColor(ImGuiCol.Text, line.FromThem ? Theme.Lavender : Theme.Green);
+            ImGui.TextWrapped($"{(line.FromThem ? "Player" : "AI reply")}: {TellBuilder.Fill(line.Text, AiDrafter.PracticeName, string.Empty)}");
+        }
+
+        if (ai.IsBusy)
+            ImGui.TextColored(Theme.Blue, "Writing a reply...");
+        else if (practice.Meaning is { } meaning)
+        {
+            ImGui.TextDisabled(meaning switch
+            {
+                ReplyTone.Yes => "Read as a yes: with a real player, Recruit would light up.",
+                ReplyTone.No => "Read as a no: with a real player, it would suggest not contacting them again.",
+                ReplyTone.Interested => "Fits your next message: with a real player, that step would light up instead of this reply.",
+                _ => "With a real player, this reply would open for you to edit, send or skip.",
+            });
+        }
+
+        if (answered != null && !ai.IsBusy)
+        {
+            ImGui.TextColored(Theme.Green, "AI reply. Change it to what you would say, then teach it. {first} becomes their name.");
+            if (WrappedBox.Draw("##correction", ref correction, TellBuilder.MaxBytes, new Vector2(-1, ImGui.GetTextLineHeight() * 4)))
+                taught = false;
+            using (ImRaii.Disabled(taught || correction.Trim().Length == 0))
+            {
+                if (ImGui.Button(taught ? "Learned!###teach" : "Teach the AI this###teach"))
+                {
+                    ai.Teach(correction);
+                    taught = true;
+                }
+            }
+
+            ImGui.SameLine();
+            if (ImGui.Button("Start over"))
+                ai.ResetPractice();
+            ImGui.SameLine();
+            ImGui.TextDisabled("Teaching is free.");
+        }
+
+        ImGui.Separator();
     }
 
     private void DrawFaq()

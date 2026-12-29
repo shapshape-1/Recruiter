@@ -7,13 +7,6 @@ using Recruiter.Core;
 namespace Recruiter;
 
 [Serializable]
-public sealed class AiExample
-{
-    public string Theirs { get; set; } = string.Empty;
-    public string Yours { get; set; } = string.Empty;
-}
-
-[Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
     private const int CurrentVersion = 5;

@@ -720,6 +720,7 @@ public class WorkflowTests
         var text = AiPrompt.Instructions("Like a pirate", "We have a mansion", QuickAnswer.Defaults(), [("hi", "ahoy")]);
         Assert.Contains("Like a pirate", text);
         Assert.Contains("We have a mansion", text);
+        Assert.Contains("When something is planned", text);
         Assert.Contains("only link you may ever share is a Discord invite", text);
         Assert.Equal("Here you go: discord.gg/AbC123 :)", AiPrompt.Clean("Here you go: discord.gg/AbC123 :)"));
         Assert.Contains("Recruiter: ahoy", text);
@@ -869,5 +870,33 @@ public class SoftWrapTests
         Assert.Equal(7, SoftWrap.Snap(shown, 9)); // Left or End
         Assert.Equal(("one twothree", 7), SoftWrap.Unwrap("one two \rthree", 9)); // Backspace at the start of the line
         Assert.Equal(("one twothree", 7), SoftWrap.Unwrap("one two\r\nthree", 7)); // Delete before the space
+    }
+}
+
+public class AiExampleTests
+{
+    [Fact]
+    public void Taught_answers_stay_and_edited_drafts_make_room()
+    {
+        System.Collections.Generic.List<AiExample> examples = [];
+        AiExample.Add(examples, new() { Theirs = "House?", Yours = "Soon!", Taught = true });
+        for (var i = 0; i < 20; i++)
+            AiExample.Add(examples, new() { Theirs = $"q{i}", Yours = "a" });
+        Assert.Equal(9, examples.Count);
+        Assert.True(examples[0].Taught);
+
+        // An edited draft does not replace a taught answer, but teaching again does.
+        AiExample.Add(examples, new() { Theirs = "house?", Yours = "other" });
+        Assert.Equal("Soon!", examples.Single(e => e.Theirs == "House?").Yours);
+        AiExample.Add(examples, new() { Theirs = "house? ", Yours = "Mid January!", Taught = true });
+        Assert.Equal(["Mid January!"], examples.Where(e => e.Taught).Select(e => e.Yours));
+    }
+
+    [Fact]
+    public void Saved_types_keep_their_names()
+    {
+        Assert.Equal("Recruiter.AiExample", typeof(AiExample).FullName);
+        Type[] others = [typeof(MessageTemplate), typeof(ContactRecord), typeof(ChatLine), typeof(QuickAnswer), typeof(Scoreboard)];
+        Assert.All(others, t => Assert.Equal("Recruiter.Core", t.Namespace));
     }
 }

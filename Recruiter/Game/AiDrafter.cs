@@ -20,6 +20,7 @@ namespace Recruiter.Game;
 /// </summary>
 public sealed class AiDrafter(Configuration config, ContactHistory history) : IDisposable
 {
+    public const string PracticeName = "Alex Sample";
     private const string Model = "claude-haiku-5-5";
 
     // US dollars for each token.
@@ -84,7 +85,8 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
         config.Save();
         client = null;
         tried.Clear();
-        Test();
+        ResetPractice();
+        Ask("hi! what is your fc like?");
     }
 
     public void RemoveKey()
@@ -96,17 +98,47 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
         Status = "Key removed.";
     }
 
-    /// <summary>Drafts an answer to a made-up question, which shows that the key works.</summary>
-    public void Test()
+    /// <summary>The practice conversation. Nothing in it is ever sent to a player.</summary>
+    public ContactRecord Practice { get; private set; } = new();
+
+    /// <summary>Estimated cost of the last practice answer in US dollars.</summary>
+    public double PracticeCost { get; private set; }
+
+    public bool IsBusy => running != null;
+
+    /// <summary>Answers a question as if a player had asked it.</summary>
+    public void Ask(string question)
     {
-        if (running != null)
+        if (running != null || question.Trim().Length == 0)
             return;
-        var sample = new ContactRecord();
-        sample.Chat.Add(new ChatLine { FromThem = true, Text = "hi! what is your fc like?" });
         Failed = false;
-        Status = "Trying it out...";
-        Begin(string.Empty, null, AiPrompt.Conversation("Sample Player", sample));
+        Status = string.Empty;
+        Practice.Chat.Add(new ChatLine { FromThem = true, Text = question.Trim() });
+        Practice.LastReply = question.Trim();
+        Practice.Waiting = true;
+        Practice.Meaning = null;
+        Begin(string.Empty, null, AiPrompt.Conversation(PracticeName, Practice, NextMessage(Practice)));
+        if (running == null)
+            Practice.Chat.RemoveAt(Practice.Chat.Count - 1);
     }
+
+    /// <summary>Remembers how the last practice question should be answered.</summary>
+    public void Teach(string reply)
+    {
+        var chat = Practice.Chat;
+        if (chat.Count < 2 || chat[^1].FromThem || reply.Trim().Length == 0)
+            return;
+        chat[^1].Text = reply.Trim();
+        AiExample.Add(config.AiExamples, new AiExample
+        {
+            Theirs = AiPrompt.HideName(chat[^2].Text, PracticeName),
+            Yours = AiPrompt.HideName(reply.Trim(), PracticeName),
+            Taught = true,
+        });
+        config.Save();
+    }
+
+    public void ResetPractice() => Practice = new ContactRecord();
 
     /// <summary>Throws the current draft away and writes another.</summary>
     public void Redo(string key)
@@ -197,18 +229,25 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
     {
         if (task.IsCanceled || task.Exception != null)
         {
+            // Take the question back, so that asking again does not repeat it.
+            if (runningKey.Length == 0 && Practice.Chat.Count > 0 && Practice.Chat[^1].FromThem)
+                Practice.Chat.RemoveAt(Practice.Chat.Count - 1);
             Fail(Explain(task.Exception?.GetBaseException()));
             return;
         }
 
         var draft = task.Result;
-        config.AiSpent += (draft.InputTokens * InputPrice) + (draft.OutputTokens * OutputPrice);
+        var cost = (draft.InputTokens * InputPrice) + (draft.OutputTokens * OutputPrice);
+        config.AiSpent += cost;
         config.Save();
         if (runningKey.Length == 0)
         {
-            Status = draft.Reply.Length > 0
-                ? $"It works! Example, if someone asks what your FC is like: {draft.Reply}"
-                : "The key works, but the AI did not write an example. Try again.";
+            PracticeCost = cost;
+            Practice.Meaning = ToTone(draft.Meaning);
+            if (draft.Reply.Length > 0 && Practice.Chat.Count > 0)
+                Practice.Chat.Add(new ChatLine { Text = draft.Reply });
+            else
+                Status = "The AI did not write an answer to that. Try asking in another way.";
             return;
         }
 
@@ -223,16 +262,18 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
 
         Status = string.Empty;
         record.Draft = record.OriginalDraft = draft.Reply;
-        record.Meaning = draft.Meaning switch
-        {
-            "yes" => ReplyTone.Yes,
-            "no" => ReplyTone.No,
-            "next" => ReplyTone.Interested,
-            "question" => ReplyTone.Question,
-            _ => ReplyTone.Unclear,
-        };
+        record.Meaning = ToTone(draft.Meaning);
         config.Save();
     }
+
+    private static ReplyTone ToTone(string meaning) => meaning switch
+    {
+        "yes" => ReplyTone.Yes,
+        "no" => ReplyTone.No,
+        "next" => ReplyTone.Interested,
+        "question" => ReplyTone.Question,
+        _ => ReplyTone.Unclear,
+    };
 
     private AnthropicClient? Client()
     {

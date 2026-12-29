@@ -37,7 +37,7 @@ The suggestion is your best saved answer. The plugin compares words, allows for 
 
 ### AI replies (optional)
 
-Under **AI, answers and more**, the **AI replies** tab can write an answer to each reply, in a style you choose. It first reads the **FC FAQ** tab, where you write everything about your Free Company, and it only promises what is there and in your saved answers. You check it, change it if you like, and send it. It needs your own Anthropic API key, which you pay for, and it is off until you paste one. The key is saved encrypted on your computer. While it is on, your conversations with players who reply go to Anthropic without their names. Without a key, the word matching above is used.
+Under **AI, answers and more**, the **AI replies** tab can write an answer to each reply, in a style you choose. It first reads the **FC FAQ** tab, where you write everything about your Free Company, and it only promises what is there and in your saved answers. You check it, change it if you like, and send it. It needs your own Anthropic API key, which you pay for, and it is off until you paste one. The key is saved encrypted on your computer. While it is on, your conversations with players who reply go to Anthropic without their names. **Try it** answers a question you type as if a player had asked it, and nothing is sent in game. Correct the answer and press **Teach the AI this**, and it reads your version before every later reply. Without a key, the word matching above is used.
 
 ### Also
 
