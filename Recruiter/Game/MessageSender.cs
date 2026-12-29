@@ -102,12 +102,20 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
         return false;
     }
 
-    /// <summary>Sends the accept instructions to a player who was just invited.</summary>
+    /// <summary>Sends the accept instructions to a player who was just invited, before the rest of a batch.</summary>
     public void SendFollowUp(Prospect player, string command)
     {
+        if (!IsSending)
+            unconfirmed.Clear();
+
+        // A batch that was paused for the invite may still have an opening message for them.
+        var waiting = queue.Where(t => t.Typed || t.Player.Key != player.Key).ToList();
+        queue.Clear();
         queue.Enqueue(new Tell(player, command, SpecialScripts.Recruit, string.Empty));
-        unconfirmed.Clear();
-        nextSend = DateTime.UtcNow.AddSeconds(1);
+        waiting.ForEach(queue.Enqueue);
+        var soon = DateTime.UtcNow.AddSeconds(1);
+        if (nextSend < soon)
+            nextSend = soon;
     }
 
     public void Stop(string reason)

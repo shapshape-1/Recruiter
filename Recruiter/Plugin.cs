@@ -90,7 +90,10 @@ public sealed class Plugin : IDalamudPlugin
     {
         search.Update();
         inviter.Update();
-        sender.Update();
+
+        // An invite pauses the messages, because both use the chat box. They go on once it is done.
+        if (!inviter.IsRunning)
+            sender.Update();
         joins.Update();
         ai.Update();
     }

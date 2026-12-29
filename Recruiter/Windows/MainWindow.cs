@@ -861,7 +861,7 @@ public sealed partial class MainWindow : Window
     private void DrawInviteItems(Prospect player, ContactRecord? record)
     {
         var problem = search.IsRunning ? "wait for the search, or press Stop search"
-            : IsBusy ? "wait until the current message or invite is done"
+            : inviter.IsRunning ? "wait until the current invite is done"
             : record?.DoNotContact == true ? "marked do not contact"
             : record?.Status == ContactStatus.Joined ? "already recruited"
             : player.IsTrial ? "free trial players cannot join"
@@ -1007,8 +1007,10 @@ public sealed partial class MainWindow : Window
 
     private void DrawStatus()
     {
-        if (sender.IsSending)
-            ImGui.TextUnformatted(sender.Status);
+        if (inviter.IsRunning && sender.IsSending)
+            ImGui.TextUnformatted($"{inviter.Status} Your other messages are paused until this is done.");
+        else if (sender.IsSending)
+            ImGui.TextUnformatted(inviter.Status.Length > 0 ? $"{inviter.Status} {sender.Status}" : sender.Status);
         else if (inviter.Status.Length > 0)
             ImGui.TextUnformatted(inviter.Status);
         else if (sender.Status.Length > 0)

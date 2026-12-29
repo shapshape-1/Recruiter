@@ -21,7 +21,7 @@ public static class Guide
     public const string Recommended = "Puts a suggested answer in the box at the bottom. Nothing is sent until you press Enter, so you can change it first.";
     public const string Rewrite = "Asks the AI to write a different answer. This costs a tiny bit of your AI credit.";
     public const string SavedAnswers = "Answers you wrote earlier. Pick one and it goes in the box at the bottom. Nothing is sent until you press Enter.";
-    public const string Invite = "Sends the Free Company invite, then a message that explains how to accept it.\n\nThey must be online and from your home world, and your FC rank must be allowed to invite.";
+    public const string Invite = "Sends the Free Company invite, then a message that explains how to accept it.\n\nThey must be online and from your home world, and your FC rank must be allowed to invite. If other messages are still being sent, they pause for the invite and then go on by themselves.";
     public const string Welcome = "Use this after they join. It posts your welcome message in Free Company chat, where everyone can see it, and marks them as recruited.";
     public const string DoneTalking = "Takes them off the Talking tab. If they write to you again, they come back.";
     public const string DoNotContact = "Use this when someone says no. Recruiter will not message or invite them anymore, even if they write to you again. You can undo it here.";
