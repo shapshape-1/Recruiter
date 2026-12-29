@@ -14,7 +14,7 @@ public sealed partial class MainWindow
 {
     private static readonly (string Name, float Width)[] DatabaseColumns =
     [
-        ("#", 40), ("Name", 150), ("Reached out", 200), ("Last seen", 130), ("Type", 110), ("World", 90), ("Job", 45),
+        ("#", 40), ("Name", 150), ("Reached out", 200), ("Last seen", 130), ("Type", 110), ("Free trial", 70), ("World", 90), ("Job", 45),
         ("Location", 170), ("FC", 60), ("First saved", 130), ("Last contact", 130), ("Last reply", 130), ("Chat lines", 75),
     ];
 
@@ -136,7 +136,7 @@ public sealed partial class MainWindow
             ImGui.TextColored(Theme.Green, player.ActivityText);
         string[] rest =
         [
-            player.KindText, player.World, player.Job, player.Location, player.CompanyTag, When(player.FirstSeenUtc),
+            player.KindText, player.TrialText, player.World, player.Job, player.Location, player.CompanyTag, When(player.FirstSeenUtc),
             When(record?.LastContactUtc), When(record?.LastReplyUtc), record?.Chat.Count > 0 ? $"{record.Chat.Count}" : "-",
         ];
         foreach (var cell in rest)

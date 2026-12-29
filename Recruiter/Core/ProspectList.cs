@@ -11,21 +11,24 @@ public static class ProspectList
     /// Those ignore the filters and need no search, so an answer is never hidden. Members who are not in a
     /// conversation are left out: there is nobody left to recruit.
     /// </summary>
+    /// <param name="known">Gives the saved details of someone who is not in the results, such as a free trial.</param>
     public static List<Prospect> Build(
-        IReadOnlyCollection<Prospect> results, Func<Prospect, bool> passesFilters, ContactHistory history, DateTime utcNow)
+        IReadOnlyCollection<Prospect> results, Func<Prospect, bool> passesFilters, ContactHistory history, DateTime utcNow,
+        Func<string, Prospect>? known = null)
     {
         var talking = history.Talking(utcNow).ToHashSet();
         var shown = results.Where(p => talking.Contains(p.Key) || (history.Find(p.Key)?.Status != ContactStatus.Joined && passesFilters(p))).ToList();
         talking.ExceptWith(shown.Select(p => p.Key));
-        shown.AddRange(talking.Select(Prospect.FromKey));
+        shown.AddRange(talking.Select(known ?? Prospect.FromKey));
         return shown;
     }
 
     /// <summary>Everyone with this in their name, from the latest search and the contact history, whatever the filters hide.</summary>
-    public static List<Prospect> Find(IReadOnlyCollection<Prospect> results, ContactHistory history, string name)
+    public static List<Prospect> Find(IReadOnlyCollection<Prospect> results, ContactHistory history, string name,
+        Func<string, Prospect>? known = null)
     {
-        var known = results.Select(p => p.Key).ToHashSet();
-        return results.Concat(history.Keys.Where(k => !known.Contains(k)).Select(Prospect.FromKey))
+        var listed = results.Select(p => p.Key).ToHashSet();
+        return results.Concat(history.Keys.Where(k => !listed.Contains(k)).Select(known ?? Prospect.FromKey))
             .Where(p => p.Name.Contains(name.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
     }
 

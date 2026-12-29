@@ -63,6 +63,7 @@ They must be online and from your home world, your FC rank must be allowed to in
 - **Orange, Unconfirmed:** your message may not have arrived.
 - **Yellow:** they are AFK.
 - **Red name:** they are on a free trial and cannot join.
+- **Free trial:** Yes or No is what the game said in the last search that found them. A question mark means no search ever found them.
 - **Seen 2h ago:** the latest search did not find them, so they are probably offline.
 - **Fit:** how good a match they are, from 0 to 100. Point at the number to see why.
 

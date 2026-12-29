@@ -154,7 +154,7 @@ public sealed partial class MainWindow : Window
 
         DrawSearchBar();
         var now = DateTime.UtcNow;
-        var everyone = ProspectList.Build(search.Results, p => IsVisible(p) || IsFollowUp(p), history, now);
+        var everyone = ProspectList.Build(search.Results, p => IsVisible(p) || IsFollowUp(p), history, now, search.Database.Get);
         var talks = everyone.FindAll(p => history.IsTalking(p.Key, now) || IsFollowUp(p));
 
         // Someone who answers while the user types changes tabs, so go along with them.
@@ -218,7 +218,7 @@ public sealed partial class MainWindow : Window
 
     private List<Prospect> SortedPlayers(IEnumerable<Prospect> shown)
     {
-        var players = find.Trim().Length > 0 ? ProspectList.Find(search.Results, history, find) : shown;
+        var players = find.Trim().Length > 0 ? ProspectList.Find(search.Results, history, find, search.Database.Get) : shown;
         var sorted = ProspectSort.Sort(players, sortColumn, sortDescending,
             p => Describe(p).Label, p => history.Find(p.Key)?.LastReply ?? string.Empty,
             p => ProspectScore.Of(p, HomeWorld));
@@ -540,7 +540,7 @@ public sealed partial class MainWindow : Window
             flags |= ImGuiTableFlags.Sortable; // Conversations have their own order.
         // An open editor leaves less room, but never hide the list: the window scrolls instead.
         var height = Math.Max(ImGui.GetContentRegionAvail().Y - footerHeight, 140 * ImGuiHelpers.GlobalScale);
-        using var table = ImRaii.Table(talking ? "conversations" : $"players{tableNumber}", 11, flags, new Vector2(0, height));
+        using var table = ImRaii.Table(talking ? "conversations" : $"players{tableNumber}", 12, flags, new Vector2(0, height));
         if (!table)
             return;
 
@@ -554,6 +554,7 @@ public sealed partial class MainWindow : Window
         ImGui.TableSetupColumn("Reply", talking ? ImGuiTableColumnFlags.None : ImGuiTableColumnFlags.Disabled);
         ImGui.TableSetupColumn("Status");
         ImGui.TableSetupColumn("Type");
+        ImGui.TableSetupColumn("Free trial");
         ImGui.TableSetupColumn("World");
         ImGui.TableSetupColumn("Job");
         ImGui.TableSetupColumn("Location");
@@ -606,6 +607,8 @@ public sealed partial class MainWindow : Window
             }, isAfk ? "** AFK **" : player.StatusText(DateTime.UtcNow));
             ImGui.TableNextColumn();
             ImGui.TextColored(textColor, player.KindText);
+            ImGui.TableNextColumn();
+            ImGui.TextColored(textColor, player.TrialText);
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(player.World);
             ImGui.TableNextColumn();

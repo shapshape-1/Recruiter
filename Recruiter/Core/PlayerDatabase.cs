@@ -12,6 +12,7 @@ public enum DatabaseColumn
     Reached,
     LastSeen,
     Kind,
+    Trial,
     World,
     Job,
     Location,
@@ -49,6 +50,9 @@ public sealed class PlayerDatabase
 
         return changed;
     }
+
+    /// <summary>What was last known about a player, or only their name and world when no search ever returned them.</summary>
+    public Prospect Get(string key) => players.GetValueOrDefault(key) ?? Prospect.FromKey(key);
 
     /// <summary>How many players <see cref="All"/> returns.</summary>
     public int Count(ContactHistory history) => players.Count + history.Keys.Count(k => !players.ContainsKey(k));
@@ -88,6 +92,7 @@ public sealed class PlayerDatabase
             DatabaseColumn.Reached => ByText(reached),
             DatabaseColumn.LastSeen => ByNumber(p => p.LastSeenUtc.Ticks),
             DatabaseColumn.Kind => ByText(p => p.KindText),
+            DatabaseColumn.Trial => ByText(p => p.TrialText),
             DatabaseColumn.World => ByText(p => p.World),
             DatabaseColumn.Job => ByText(p => p.Job),
             DatabaseColumn.Location => ByText(p => p.Location),

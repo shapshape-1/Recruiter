@@ -55,6 +55,10 @@ public sealed record Prospect(
         _ => IsTrial ? "New (free trial)" : "New",
     };
 
+    /// <summary>What the game said about a free trial. A question mark for players no search ever returned.</summary>
+    [JsonIgnore]
+    public string TrialText => IsTrial ? "Yes" : Kind == ProspectKind.None ? "?" : "No";
+
     [JsonIgnore]
     public string ActivityText => Activity switch
     {

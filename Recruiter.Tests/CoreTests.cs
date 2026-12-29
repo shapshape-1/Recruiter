@@ -269,6 +269,26 @@ public class ReplyTests
     }
 
     [Fact]
+    public void Someone_in_a_conversation_keeps_their_saved_free_trial()
+    {
+        var history = new ContactHistory([], new Scoreboard());
+        foreach (var key in new[] { "Trial T@Odin", "Unknown U@Odin", "Paid P@Odin" })
+        {
+            history.Record(key, ContactStatus.Contacted, "hello", Now, "Short");
+            history.RecordReply(key, "hi", Now);
+        }
+
+        Prospect Seen(string key, bool trial) => Prospect.FromKey(key) with { Kind = ProspectKind.NewAdventurer, IsTrial = trial, LastSeenUtc = Now };
+        var saved = SavedPlayers.Write([Seen("Trial T@Odin", true), Seen("Paid P@Odin", false)]);
+        var database = new PlayerDatabase(SavedPlayers.ReadAll(saved));
+
+        string Shown(IEnumerable<Prospect> players) => string.Join(",", players.OrderBy(p => p.Name).Select(p => $"{p.Name}:{p.TrialText}"));
+        const string expected = "Paid P:No,Trial T:Yes,Unknown U:?";
+        Assert.Equal(expected, Shown(ProspectList.Build([], _ => true, history, Now, database.Get)));
+        Assert.Equal(expected, Shown(ProspectList.Find([], history, " ", database.Get)));
+    }
+
+    [Fact]
     public void A_message_to_one_person_goes_before_the_rest_of_a_batch()
     {
         var history = Contacted("Bye A@Odin");
