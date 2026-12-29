@@ -20,7 +20,7 @@ public enum SearchMode
     /// <summary>The same search, added to the list.</summary>
     Refresh,
 
-    /// <summary>The same search and then every area one by one, added to the list. Takes much longer.</summary>
+    /// <summary>The same search and then every area one by one, added to the list. Takes longer.</summary>
     Deep,
 }
 
@@ -28,17 +28,13 @@ public enum SearchMode
 /// Runs the game's own Player Search in every zone for New Adventurers and Returners.
 /// <see cref="SearchPlan"/> splits it into smaller searches when there are too many players for one.
 /// </summary>
-public sealed unsafe class PlayerSearch
+public sealed unsafe class PlayerSearch : IDisposable
 {
-    // Results arrive in pages of 10 with no simple "finished" flag, so a search ends once the count stops growing.
-    private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(1.5);
-
-    // Ending after a full page could miss everyone on a page that is late, so those get longer.
-    private static readonly TimeSpan FullPageTime = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan SettleTime = SearchPace.Settle;
     private static readonly TimeSpan NoResultsTime = SearchPace.Longest;
     private static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan AreaTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan PauseBetweenSearches = TimeSpan.FromSeconds(1.5);
-    private static readonly TimeSpan PauseBetweenAreas = TimeSpan.FromSeconds(1);
 
     // After a search that was cut short, players not found again still count as online for this long.
     private static readonly TimeSpan StaleTime = TimeSpan.FromHours(1);
@@ -49,6 +45,8 @@ public sealed unsafe class PlayerSearch
     private List<Prospect> previous = [];
     private SearchPlan? plan;
     private SearchPace pace = new();
+    private readonly SearchSignal signal = new();
+    private DateTime startedAt;
     private bool requested;
     private bool watching;
 
@@ -85,7 +83,7 @@ public sealed unsafe class PlayerSearch
         {
             if (plan == null)
                 return 0;
-            var elapsed = (DateTime.UtcNow - requestedAt) / NoResultsTime;
+            var elapsed = (DateTime.UtcNow - requestedAt) / pace.Expected;
             return (float)(plan.Progress + (requested ? plan.CurrentShare * Math.Min(1, elapsed) : 0));
         }
     }
@@ -146,9 +144,12 @@ public sealed unsafe class PlayerSearch
         plan = new SearchPlan(mode == SearchMode.Deep ? Areas() : null);
         pace = new SearchPace();
         requested = false;
-        startAt = DateTime.UtcNow.AddMilliseconds(500);
+        startedAt = DateTime.UtcNow;
+        startAt = startedAt.AddMilliseconds(500);
         Status = "Opening Player Search...";
     }
+
+    public void Dispose() => signal.Dispose();
 
     /// <summary>Ends the search early and keeps the players found so far.</summary>
     public void Cancel(string reason)
@@ -226,10 +227,17 @@ public sealed unsafe class PlayerSearch
             lastGrowth = now;
         }
 
-        var settleTime = SearchPlan.MayHaveMore((int)count) ? FullPageTime : SettleTime;
-        var done = count > 0 ? now - lastGrowth >= settleTime : now - requestedAt >= pace.EmptyAfter;
-        if (!done && now - requestedAt < SearchTimeout)
+        var done = pace.IsDone((int)count, now - requestedAt, now - lastGrowth, now - signal.At);
+        if (!done && now - requestedAt < (plan.Current?.Area == null ? SearchTimeout : AreaTimeout))
             return;
+
+        Plugin.Log.Debug("Player search ended after {Time:0.0} s with {Count}, signal: {Signal}", (now - requestedAt).TotalSeconds, count, signal.At != null);
+        if (pace.ShouldRetry((int)count, signal.At != null))
+        {
+            requested = false;
+            startAt = now + pace.Pause;
+            return;
+        }
 
         var kinds = Collect();
         var allKinds = true;
@@ -247,7 +255,7 @@ public sealed unsafe class PlayerSearch
 
         plan.Complete((int)count, !done, allKinds);
         requested = false;
-        startAt = now + (plan.Current?.Area == null ? PauseBetweenSearches : PauseBetweenAreas);
+        startAt = now + pace.Pause;
         ShowResults(DateTime.MinValue);
         if (plan.Current != null)
             return;
@@ -363,6 +371,7 @@ public sealed unsafe class PlayerSearch
             return;
         }
 
+        signal.Listen(proxy);
         proxy->ClearData();
         proxy->NameString = string.Empty;
         proxy->JobMask = step.Jobs;
@@ -383,6 +392,7 @@ public sealed unsafe class PlayerSearch
 
         // The return value is only logged: whether players arrive is what decides the outcome.
         var accepted = proxy->RequestData();
+        signal.Reset();
         Plugin.Log.Debug("Player search {Step}: RequestData returned {Accepted}", step, accepted);
 
         requested = true;
@@ -488,7 +498,7 @@ public sealed unsafe class PlayerSearch
             _ when mode == SearchMode.Deep => (missed == 0
                 ? $"Deep search found nobody extra: the quick search already found all {found.Count}."
                 : $"Deep search found {missed} extra: the quick search missed {missed} of {found.Count} people.")
-                + $" {added} new on your list, {Results.Count} in total.",
+                + $" {added} new on your list, {Results.Count} in total. Took {(int)(now - startedAt).TotalSeconds} seconds.",
             _ when mode == SearchMode.Refresh => $"Added {added} new players. {Results.Count} on your list, {found.Count} online now in {zones} zones.",
             _ => $"Found {Results.Count} new or returning players in {zones} zones.",
         };

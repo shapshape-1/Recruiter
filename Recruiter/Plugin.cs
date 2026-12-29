@@ -23,6 +23,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IChatGui Chat { get; private set; } = null!;
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
     [PluginService] internal static IDataManager Data { get; private set; } = null!;
+    [PluginService] internal static IGameInteropProvider Interop { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     private readonly WindowSystem windows = new("Recruiter");
@@ -80,6 +81,7 @@ public sealed class Plugin : IDalamudPlugin
         Chat.ChatMessage -= sender.OnChatMessage;
         Framework.Update -= OnUpdate;
         ai.Dispose();
+        search.Dispose();
         PluginInterface.UiBuilder.OpenMainUi -= mainWindow.Toggle;
         PluginInterface.UiBuilder.Draw -= windows.Draw;
         Commands.RemoveHandler(CommandName);

@@ -465,7 +465,7 @@ public class SearchPlanTests
     [Theory]
     [InlineData(0, true)]
     [InlineData(5, false)]
-    public void Searches_each_kind_alone_when_the_game_cannot_do_both(int returned, bool allKinds)
+    public void Searches_each_kind_alone_when_the_game_cannot_do_both(int returned, bool worked)
     {
         var plan = new SearchPlan([new("La Noscea", 502), new("Thanalan", 505)]);
         var steps = new System.Collections.Generic.List<string>();
@@ -473,7 +473,7 @@ public class SearchPlanTests
         {
             steps.Add($"{step.Area?.Name} {step.Kind}");
             if (step.IsTrial)
-                plan.Complete(returned, false, allKinds);
+                plan.Complete(returned, false, worked);
             else
                 plan.Complete(5);
         }
@@ -523,6 +523,44 @@ public class SearchPlanTests
         Assert.Equal(TimeSpan.FromSeconds(4.5), pace.EmptyAfter);
         pace.Answered(TimeSpan.FromSeconds(4));
         Assert.Equal(SearchPace.Longest, pace.EmptyAfter);
+    }
+
+    [Fact]
+    public void Ends_a_search_when_the_game_says_so()
+    {
+        static TimeSpan S(double seconds) => TimeSpan.FromSeconds(seconds);
+        var pace = new SearchPace();
+
+        // Without a signal it waits, longest after a full page.
+        Assert.False(pace.IsDone(7, S(2), S(1), null));
+        Assert.True(pace.IsDone(7, S(3), S(1.5), null));
+        Assert.False(pace.IsDone(20, S(3), S(1.5), null));
+        Assert.True(pace.IsDone(20, S(1), S(0.3), S(0.3)));
+        Assert.True(pace.IsDone(0, S(0.5), S(0.5), S(0.3)));
+
+        Assert.False(pace.ShouldRetry(0, true));
+        Assert.Equal(S(0.4), pace.Pause);
+
+        // The game skipped one, so it is done again once, and the pauses stay longer.
+        Assert.True(pace.ShouldRetry(0, false));
+        Assert.Equal(S(2), pace.Pause);
+        Assert.True(pace.EmptyAfter * 2 + pace.Pause <= S(10));
+
+        // This signal may be from the search before.
+        Assert.False(pace.IsDone(0, S(0.5), S(0.5), S(0.3)));
+        Assert.True(pace.IsDone(3, S(0.5), S(0.3), S(0.3)));
+        Assert.False(pace.ShouldRetry(0, false));
+        Assert.False(pace.ShouldRetry(3, true));
+        Assert.Equal(S(1.5), pace.Pause);
+    }
+
+    [Fact]
+    public void Never_repeats_empty_searches_when_the_game_only_signals_players()
+    {
+        var pace = new SearchPace();
+        Assert.False(pace.ShouldRetry(5, true));
+        Assert.False(pace.ShouldRetry(0, false));
+        Assert.False(pace.ShouldRetry(0, false));
     }
 
     [Fact]

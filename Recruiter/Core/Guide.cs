@@ -7,7 +7,7 @@ public static class Guide
 {
     public const string FindPlayers = "Starts a new list of new and returning players from every zone. It usually takes less than a minute.\n\nIf you already have a list, you are asked before it is replaced. Everyone you ever found stays on the Database tab.";
     public const string Refresh = "Searches again and adds new people to the list you have. It also updates who is online. Nobody is removed.";
-    public const string DeepSearch = "Does a quick search, then checks every zone one by one and adds anyone the quick search missed. Nobody is removed.\n\nAt the end it tells you how many people the quick search missed. If that is often 0, you do not need this.\n\nIt takes a few minutes. You can message people while it runs, but invites have to wait. You need a list first, so press Find players before this.";
+    public const string DeepSearch = "Does a quick search, then checks every zone one by one and adds anyone the quick search missed. Nobody is removed.\n\nAt the end it tells you how many people the quick search missed. If that is often 0, you do not need this.\n\nIt takes longer than a quick search, and says at the end how many seconds it took. You can message people while it runs, but invites have to wait. You need a list first, so press Find players before this.";
     public const string StopSearch = "Ends the search now. Everyone found so far stays on your list.";
     public const string FindByName = "Type part of a name. This looks through your list and everyone you ever contacted, even people the checkboxes hide.\n\nPress Clear to see your normal list again.";
     public const string FindInDatabase = "Type part of a name, world, job, zone or FC tag, or words from a conversation.";
@@ -41,7 +41,7 @@ public static class Guide
         "If they say yes, right-click them and choose Invite to FC. If they cannot find the invite, choose Send How to accept the invite.",
         "When they join, press Welcome in FC chat above the list. That person is done!",
         "If they say no, right-click them and choose Send Polite goodbye. After that, choose Do not contact.",
-        "Want more people later? Press Refresh to add them to your list. Deep search takes a few minutes and checks every zone one by one, for anyone the quick search missed. Find players starts a new list instead.",
+        "Want more people later? Press Refresh to add them to your list. Deep search takes longer and checks every zone one by one, for anyone the quick search missed. Find players starts a new list instead.",
         "Looking for someone from before? The Database tab has everyone you ever found or contacted. Click a name to read your old conversation.",
     ];
 
