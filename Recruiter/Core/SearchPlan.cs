@@ -1,10 +1,14 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 namespace Recruiter.Core;
 
-/// <summary>One area that the game's Player Search can look in. Some hold several zones, such as La Noscea.</summary>
-public sealed record SearchArea(string Name, ushort Place);
+/// <summary>The smallest place that the game's Player Search can look in, such as Limsa Lominsa.</summary>
+public sealed record SearchZone(string Name, ushort Place);
+
+/// <summary>One location in the game's Player Search window, such as La Noscea, with all of its zones.</summary>
+public sealed record SearchArea(string Name, IReadOnlyList<SearchZone> Zones);
 
 public sealed record SearchStep(ProspectKind Kind, int MinLevel, int MaxLevel)
 {
@@ -14,22 +18,23 @@ public sealed record SearchStep(ProspectKind Kind, int MinLevel, int MaxLevel)
     /// <summary>Where to look. Null means everywhere at once.</summary>
     public SearchArea? Area { get; init; }
 
-    /// <summary>Another area for the same search, or null.</summary>
-    public SearchArea? Second { get; init; }
-
     /// <summary>Where it looks, for the user.</summary>
-    public string Place => Area == null ? "every zone" : Second == null ? Area.Name : $"{Area.Name} and {Second.Name}";
+    public string Place => Area == null ? "every zone" : Area.Zones.Count == 1 ? Area.Zones[0].Name : Area.Name;
 
     /// <summary>
     /// Looks for both kinds everywhere, to see if the game takes them in one search. If so, each area needs only one.
     /// </summary>
     public bool IsTrial => Kind == ProspectKind.Both && Area == null;
 
-    /// <summary>Halves the areas, then the level range, and then the jobs. Null when none of them is possible.</summary>
+    /// <summary>Halves the zones, then the level range, and then the jobs. Null when none of them is possible.</summary>
     public (SearchStep First, SearchStep Second)? Split()
     {
-        if (Second != null)
-            return (this with { Second = null }, this with { Area = Second, Second = null });
+        if (Area is { Zones.Count: > 1 } area)
+        {
+            var half = area.Zones.Count / 2;
+            return (this with { Area = area with { Zones = area.Zones.Take(half).ToList() } },
+                this with { Area = area with { Zones = area.Zones.Skip(half).ToList() } });
+        }
 
         if (MinLevel < MaxLevel)
         {
@@ -51,7 +56,7 @@ public sealed record SearchStep(ProspectKind Kind, int MinLevel, int MaxLevel)
 /// <summary>
 /// Decides which searches to run. The game returns at most 200 players for one search, so a full one is
 /// repeated as two smaller ones until everything fits. Looks everywhere at once first, which includes places that
-/// belong to no area, and then in every area, two at a time, for anyone the first searches left out. The areas are searched for both kinds
+/// belong to no area, and then in each area, for anyone the first searches left out. The areas are searched for both kinds
 /// of players at once when the game can do that, and otherwise for one kind after the other.
 /// </summary>
 public sealed class SearchPlan
@@ -67,16 +72,16 @@ public sealed class SearchPlan
     private readonly IReadOnlyList<SearchArea> areas;
     private readonly double stepShare;
 
-    // The second areas that were searched, to search them alone if it turns out that the game ignores them.
-    private readonly List<SearchStep> seconds = [];
-    private bool secondsWork;
+    // One step for each zone after the first of an area, in case it turns out that the game only looks in the first.
+    private readonly List<SearchStep> others = [];
+    private bool othersWork;
     private int done;
     private bool foundAnyone;
 
     public SearchPlan(IReadOnlyList<SearchArea>? areas = null)
     {
         this.areas = areas ?? [];
-        stepShare = 1.0 / (this.areas.Count > 0 ? ((this.areas.Count + 1) / 2) + 4 : 2);
+        stepShare = 1.0 / (this.areas.Count > 0 ? this.areas.Count + 4 : 2);
 
         // The last one added is searched first.
         if (this.areas.Count > 0)
@@ -85,22 +90,21 @@ public sealed class SearchPlan
         Add(ProspectKind.NewAdventurer, null, stepShare);
     }
 
-    private void Add(ProspectKind kind, SearchArea? area, double share, SearchArea? second = null) =>
-        remaining.Push((new SearchStep(kind, 1, MaxLevel) { Area = area, Second = second }, share));
+    private void Add(ProspectKind kind, SearchArea? area, double share) =>
+        remaining.Push((new SearchStep(kind, 1, MaxLevel) { Area = area }, share));
 
     private void AddAreas(bool together)
     {
-        for (var i = (areas.Count - 1) / 2 * 2; i >= 0; i -= 2)
+        for (var i = areas.Count - 1; i >= 0; i--)
         {
-            var second = i + 1 < areas.Count ? areas[i + 1] : null;
             if (together)
             {
-                Add(ProspectKind.Both, areas[i], stepShare, second);
+                Add(ProspectKind.Both, areas[i], stepShare);
                 continue;
             }
 
-            Add(ProspectKind.Returner, areas[i], stepShare / 2, second);
-            Add(ProspectKind.NewAdventurer, areas[i], stepShare / 2, second);
+            Add(ProspectKind.Returner, areas[i], stepShare / 2);
+            Add(ProspectKind.NewAdventurer, areas[i], stepShare / 2);
         }
     }
 
@@ -125,8 +129,8 @@ public sealed class SearchPlan
     /// <param name="returned">How many players the game returned.</param>
     /// <param name="cutOff">Players were still coming in when the time was up.</param>
     /// <param name="allKinds">False when a kind of player that is online was missing from the results.</param>
-    /// <param name="secondSeen">Someone in the second area came back, which proves that the game looks in both.</param>
-    public void Complete(int returned, bool cutOff = false, bool allKinds = true, bool secondSeen = false)
+    /// <param name="othersSeen">Someone came back who is not in the first zone, which proves that the game looks in all.</param>
+    public void Complete(int returned, bool cutOff = false, bool allKinds = true, bool othersSeen = false)
     {
         Incomplete |= cutOff;
         var (step, share) = remaining.Pop();
@@ -149,20 +153,20 @@ public sealed class SearchPlan
                 Incomplete = true;
             }
         }
-        else if (step.Second != null)
+        else if (step.Area is { Zones.Count: > 1 } area)
         {
-            seconds.Add(step with { Area = step.Second, Second = null });
+            others.AddRange(area.Zones.Skip(1).Select(zone => step with { Area = area with { Zones = [zone] } }));
         }
 
         Progress += share;
-        secondsWork |= secondSeen;
+        othersWork |= othersSeen;
         if (remaining.Count == 0 && areas.Count > 0)
         {
-            if (secondsWork || seconds.Count == 0)
+            if (othersWork || others.Count == 0)
                 Progress = 1;
             else
-                seconds.ForEach(s => remaining.Push((s, stepShare / seconds.Count)));
-            seconds.Clear();
+                others.ForEach(s => remaining.Push((s, stepShare / others.Count)));
+            others.Clear();
         }
 
         // When nobody came back from anywhere, the search is not working, and every area would only take longer.

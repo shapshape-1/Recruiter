@@ -456,36 +456,43 @@ public class SearchPlanTests
         return steps;
     }
 
-    private static readonly SearchArea[] ThreeAreas = [new("La Noscea", 502), new("Thanalan", 505), new("Coerthas", 506)];
+    private static readonly SearchArea[] TwoAreas =
+    [
+        new("La Noscea", [new("Limsa Lominsa", 500), new("La Noscea", 502), new("The Wolves' Den", 501)]),
+        new("The Northern Empty", [new("Old Sharlayan", 3744)]),
+    ];
+
+    private static bool HasOthers(SearchStep step) => step.Area?.Zones.Count > 1;
 
     [Fact]
-    public void Looks_everywhere_first_and_then_in_two_areas_at_a_time()
+    public void Looks_everywhere_first_and_then_in_each_area()
     {
-        var steps = Run(new SearchPlan(ThreeAreas), (plan, step) => plan.Complete(5, secondSeen: step.Second != null));
+        var steps = Run(new SearchPlan(TwoAreas), (plan, step) => plan.Complete(5, othersSeen: HasOthers(step)));
         Assert.Equal(
         [
             "every zone NewAdventurer 1-100", "every zone Returner 1-100", "every zone Both 1-100",
-            "La Noscea and Thanalan Both 1-100", "Coerthas Both 1-100",
+            "La Noscea Both 1-100", "Old Sharlayan Both 1-100",
         ], steps);
     }
 
     [Fact]
-    public void Splits_two_full_areas_before_their_levels()
+    public void Splits_a_full_area_into_zones_before_levels()
     {
-        var steps = Run(new SearchPlan(ThreeAreas), (plan, step) =>
-            plan.Complete(step.IsTrial || step.Second != null || (step.Area?.Place == 505 && step.MaxLevel - step.MinLevel == 99) ? SearchPlan.GameLimit : 5));
+        var steps = Run(new SearchPlan(TwoAreas), (plan, step) => plan.Complete(
+            step.IsTrial || step.Area?.Zones.Count == 3 || (step.Place == "Limsa Lominsa" && step.MaxLevel - step.MinLevel == 99) ? SearchPlan.GameLimit : 5,
+            othersSeen: HasOthers(step)));
         Assert.Equal(
         [
-            "La Noscea and Thanalan Both 1-100", "La Noscea Both 1-100", "Thanalan Both 1-100", "Thanalan Both 1-50", "Thanalan Both 51-100",
-            "Coerthas Both 1-100",
+            "La Noscea Both 1-100", "Limsa Lominsa Both 1-100", "Limsa Lominsa Both 1-50", "Limsa Lominsa Both 51-100",
+            "La Noscea Both 1-100", "Old Sharlayan Both 1-100",
         ], steps.Skip(3));
     }
 
     [Fact]
-    public void Searches_second_areas_alone_when_nobody_was_seen_in_one()
+    public void Searches_the_other_zones_alone_when_nobody_was_seen_in_one()
     {
-        var steps = Run(new SearchPlan(ThreeAreas), (plan, _) => plan.Complete(5));
-        Assert.Equal(["La Noscea and Thanalan Both 1-100", "Coerthas Both 1-100", "Thanalan Both 1-100"], steps.Skip(3));
+        var steps = Run(new SearchPlan(TwoAreas), (plan, _) => plan.Complete(5));
+        Assert.Equal(["La Noscea Both 1-100", "Old Sharlayan Both 1-100", "The Wolves' Den Both 1-100", "La Noscea Both 1-100"], steps.Skip(3));
     }
 
     [Theory]
@@ -493,18 +500,18 @@ public class SearchPlanTests
     [InlineData(5, false)]
     public void Searches_each_kind_alone_when_the_game_cannot_do_both(int returned, bool allKinds)
     {
-        var steps = Run(new SearchPlan(ThreeAreas), (plan, step) =>
-            plan.Complete(step.IsTrial ? returned : 5, false, !step.IsTrial || allKinds, step.Second != null));
+        var steps = Run(new SearchPlan(TwoAreas), (plan, step) =>
+            plan.Complete(step.IsTrial ? returned : 5, false, !step.IsTrial || allKinds, HasOthers(step)));
         Assert.Equal(
         [
-            "La Noscea and Thanalan NewAdventurer 1-100", "La Noscea and Thanalan Returner 1-100", "Coerthas NewAdventurer 1-100", "Coerthas Returner 1-100",
+            "La Noscea NewAdventurer 1-100", "La Noscea Returner 1-100", "Old Sharlayan NewAdventurer 1-100", "Old Sharlayan Returner 1-100",
         ], steps.Skip(3));
     }
 
     [Fact]
     public void Skips_the_areas_when_nobody_is_found_anywhere()
     {
-        var plan = new SearchPlan([new("La Noscea", 500)]);
+        var plan = new SearchPlan(TwoAreas);
         plan.Complete(0);
         plan.Complete(0);
         Assert.Null(plan.Current);

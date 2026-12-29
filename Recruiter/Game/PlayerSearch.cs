@@ -20,7 +20,7 @@ public enum SearchMode
     /// <summary>The same search, added to the list.</summary>
     Refresh,
 
-    /// <summary>The same search and then every area, two at a time, added to the list. Takes longer.</summary>
+    /// <summary>The same search and then every location one by one, added to the list. Takes longer.</summary>
     Deep,
 }
 
@@ -279,7 +279,7 @@ public sealed unsafe class PlayerSearch : IDisposable
             kindsEverywhere |= kinds;
         }
 
-        plan.Complete((int)count, !done, allKinds, SecondSeen(plan.Current));
+        plan.Complete((int)count, !done, allKinds, OthersSeen(plan.Current));
         requested = false;
         startAt = now + pace.Pause;
         ShowResults(DateTime.MinValue);
@@ -413,13 +413,10 @@ public sealed unsafe class PlayerSearch : IDisposable
         proxy->LocationCount = 0;
         if (step.Area is { } area)
         {
-            proxy->LocationIDs[0] = area.Place;
-            proxy->LocationCount = 1;
-            if (step.Second is { } second)
-            {
-                proxy->LocationIDs[1] = second.Place;
-                proxy->LocationCount = 2;
-            }
+            var zones = Math.Min(area.Zones.Count, proxy->LocationIDs.Length);
+            for (var i = 0; i < zones; i++)
+                proxy->LocationIDs[i] = area.Zones[i].Place;
+            proxy->LocationCount = (byte)zones;
         }
 
         proxy->OnlineStatusMask = (step.Kind.HasFlag(ProspectKind.NewAdventurer) ? (ulong)OnlineStatus.NewAdventurer : 0)
@@ -442,11 +439,15 @@ public sealed unsafe class PlayerSearch : IDisposable
         Status = $"Searching {step.Place} for {who}, level {step.MinLevel}-{step.MaxLevel}... {found.Count} found so far.";
     }
 
-    /// <summary>Every area in the game's own Player Search list.</summary>
+    /// <summary>The locations in the game's own Player Search window, each with all of its zones.</summary>
     private static List<SearchArea> Areas() =>
         Plugin.Data.GetExcelSheet<PlayerSearchSubLocation>()
             .Where(row => row.PlaceName.RowId != 0)
-            .Select(row => new SearchArea(row.PlaceName.ValueNullable?.Name.ExtractText() ?? string.Empty, (ushort)row.PlaceName.RowId))
+            .GroupBy(row => row.Location.RowId)
+            .OrderBy(zones => zones.First().Location.ValueNullable?.SortKey ?? 0)
+            .Select(zones => new SearchArea(
+                zones.First().Location.ValueNullable?.Name.ExtractText() ?? string.Empty,
+                zones.Select(row => new SearchZone(row.PlaceName.ValueNullable?.Name.ExtractText() ?? string.Empty, (ushort)row.PlaceName.RowId)).ToList()))
             .ToList();
 
     /// <returns>The kinds of players that were in the results.</returns>
@@ -501,11 +502,11 @@ public sealed unsafe class PlayerSearch : IDisposable
         return kinds;
     }
 
-    /// <summary>Whether someone in the results is in the second area of the search, and not also in the first.</summary>
-    private static bool SecondSeen(SearchStep? step)
+    /// <summary>Whether someone in the results is in a zone of the search other than the first.</summary>
+    private static bool OthersSeen(SearchStep? step)
     {
         var proxy = InfoProxySearch.Instance();
-        if (step is not { Area: { } first, Second: { } second } || proxy == null || proxy->CharData == null)
+        if (step?.Area is not { Zones: { Count: > 1 } zones } || proxy == null || proxy->CharData == null)
             return false;
 
         var territories = Plugin.Data.GetExcelSheet<TerritoryType>();
@@ -514,13 +515,13 @@ public sealed unsafe class PlayerSearch : IDisposable
             if (territories.GetRowOrDefault(entry.Location) is not { } territory)
                 continue;
 
-            // An area can be one zone, or a whole region such as La Noscea.
+            // A zone here can be one place, or a whole region such as the rest of La Noscea.
             string?[] names =
             [
                 territory.PlaceName.ValueNullable?.Name.ExtractText(), territory.PlaceNameZone.ValueNullable?.Name.ExtractText(),
                 territory.PlaceNameRegion.ValueNullable?.Name.ExtractText(),
             ];
-            if (names.Contains(second.Name) && !names.Contains(first.Name))
+            if (!names.Contains(zones[0].Name) && zones.Any(zone => names.Contains(zone.Name)))
                 return true;
         }
 
