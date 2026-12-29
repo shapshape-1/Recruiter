@@ -57,6 +57,9 @@ public sealed unsafe class PlayerSearch
     // Once for each search, so a box that will not empty can never hold it up.
     private bool forgot;
 
+    // Whether anyone came back from the search without a name, which has no other filters either.
+    private bool forgetAnswered;
+
     // The list before a new one was started, put back when the search finds nobody.
     private List<Prospect> replaced = [];
     private SearchMode mode;
@@ -119,7 +122,7 @@ public sealed unsafe class PlayerSearch
         OpenGameWindow();
         watching = false;
         nameLeft |= HasName();
-        forgetting = forgot = false;
+        forgetting = forgot = forgetAnswered = false;
 
         previous = mode == SearchMode.NewList ? [] : Results;
         found.Clear();
@@ -222,6 +225,15 @@ public sealed unsafe class PlayerSearch
         if (plan.Current != null)
             return;
 
+        // The game can hold on to a name that is no longer visible anywhere, and then nobody ever matches.
+        if (rawTotal == 0 && !forgot)
+        {
+            Plugin.Log.Warning("Player search returned nobody. Clearing the last name and trying once more");
+            nameLeft = true;
+            plan = new SearchPlan(mode == SearchMode.Deep ? Areas() : null);
+            return;
+        }
+
         var incomplete = plan.Incomplete;
         plan = null;
         ForgetArea();
@@ -281,8 +293,13 @@ public sealed unsafe class PlayerSearch
         var done = lastCount > 0 ? now - lastGrowth >= SettleTime : now - requestedAt >= NoResultsTime;
         if (!done && now - requestedAt < SearchTimeout)
             return;
-        nameLeft = forgetting = false;
+
+        // Without an answer the game may still have the old name, so the next search has to clear it again.
+        forgetAnswered = lastCount > 0;
+        nameLeft = !forgetAnswered;
+        forgetting = false;
         forgot = true;
+        Plugin.Log.Information("Player search without a name: {Count} returned", lastCount);
         startAt = now + PauseBetweenSearches;
     }
 
@@ -425,7 +442,8 @@ public sealed unsafe class PlayerSearch
 
         Status = (found.Count, rawTotal) switch
         {
-            (0, 0) when Results.Count > 0 => $"The game did not answer, so your list of {Results.Count} players stays as it was. Try again in a minute.",
+            (0, 0) when forgetAnswered => "The game's search works, but it showed no new or returning players, even after a second try. Your list stays as it was.",
+            (0, 0) when Results.Count > 0 => $"The game did not answer, so your list of {Results.Count} players stays as it was, even after a second try. Wait a few minutes, then try again.",
             (0, 0) => "Nobody was found. Try again, or press Search in the game's own Player Search window and they show up here.",
             (0, _) => $"No new or returning players are online right now. Try again later.",
             _ when mode == SearchMode.Deep => (missed == 0
