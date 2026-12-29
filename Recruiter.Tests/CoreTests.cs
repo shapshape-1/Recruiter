@@ -823,3 +823,51 @@ public class WorkflowTests
         Assert.Equal(1, last, 6);
     }
 }
+
+public class SoftWrapTests
+{
+    private static string Wrap(string text, int width = 10) => SoftWrap.Wrap(text, width, _ => 1);
+
+    [Theory]
+    [InlineData("short", "short")]
+    [InlineData("one two three four", "one two \r\nthree four")]
+    [InlineData("one\ntwo three four", "one\ntwo three \r\nfour")]
+    [InlineData("abcdefghijklmno", "abcdefghij\r\nklmno")]
+    [InlineData("a abcdefghijklmno b", "a \r\nabcdefghij\r\nklmno b")]
+    [InlineData("0123456789 next", "0123456789 \r\nnext")]
+    public void Wraps_at_spaces_and_cuts_long_words(string text, string shown)
+    {
+        Assert.Equal(shown, Wrap(text));
+        Assert.Equal(text, SoftWrap.Unwrap(shown).Text);
+    }
+
+    [Fact]
+    public void Any_text_survives_wrapping_and_every_line_fits()
+    {
+        var random = new Random(1);
+        for (var n = 0; n < 3000; n++)
+        {
+            var text = string.Concat(Enumerable.Range(0, random.Next(60)).Select(_ => new[] { "a", "b", " ", "\n", "\u00e9", "\U0001F389" }[random.Next(6)]));
+            var width = random.Next(2, 12);
+            var shown = Wrap(text, width);
+            Assert.Equal(text, SoftWrap.Unwrap(shown).Text);
+            Assert.All(shown.Split('\n'), line => Assert.True(line.TrimEnd('\r').TrimEnd(' ').Length <= width));
+            for (var cursor = 0; cursor <= text.Length; cursor++)
+            {
+                var at = SoftWrap.ToShown(shown, cursor);
+                Assert.Equal(cursor, SoftWrap.Unwrap(shown, at).Cursor);
+                Assert.Equal(at, SoftWrap.Snap(shown, at));
+            }
+        }
+    }
+
+    [Fact]
+    public void Keys_pass_over_a_break_as_if_it_was_not_there()
+    {
+        const string shown = "one two \r\nthree";
+        Assert.Equal(10, SoftWrap.Snap(shown, 8)); // Right
+        Assert.Equal(7, SoftWrap.Snap(shown, 9)); // Left or End
+        Assert.Equal(("one twothree", 7), SoftWrap.Unwrap("one two \rthree", 9)); // Backspace at the start of the line
+        Assert.Equal(("one twothree", 7), SoftWrap.Unwrap("one two\r\nthree", 7)); // Delete before the space
+    }
+}

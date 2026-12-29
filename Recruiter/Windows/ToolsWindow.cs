@@ -34,6 +34,8 @@ public sealed class ToolsWindow : Window
 
     public override void Draw()
     {
+        using var wrap = ImRaii.TextWrapPos(0f);
+
         // After the edit was stored, on the next frame.
         if (saveNeeded)
         {
@@ -134,7 +136,7 @@ public sealed class ToolsWindow : Window
         ImGui.TextWrapped("Write everything about your Free Company here. The AI reads all of it before every reply, and it only promises what you wrote. Fill in the answers, skip what you like, and add your own questions or notes anywhere. Questions without an answer are ignored.");
         if (!ai.HasKey)
             ImGui.TextColored(Theme.Amber, "The AI is not set up yet. See the AI replies tab.");
-        ImGui.InputTextMultiline("##faq", ref faqText, 20000, new Vector2(-1, -ImGui.GetTextLineHeightWithSpacing() * 1.5f));
+        WrappedBox.Draw("##faq", ref faqText, 20000, new Vector2(-1, -(ImGui.GetTextLineHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y)));
         if (ImGui.IsItemDeactivatedAfterEdit())
         {
             config.AiAbout = faqText;
@@ -146,7 +148,7 @@ public sealed class ToolsWindow : Window
 
     private string EditBox(string id, string text, int length, int lines)
     {
-        ImGui.InputTextMultiline(id, ref text, length, new Vector2(-1, ImGui.GetTextLineHeight() * lines));
+        WrappedBox.Draw(id, ref text, length, new Vector2(-1, ImGui.GetTextLineHeight() * lines));
         if (ImGui.IsItemDeactivatedAfterEdit())
             saveNeeded = true;
         return text;
@@ -176,7 +178,7 @@ public sealed class ToolsWindow : Window
             changed |= ImGui.IsItemDeactivatedAfterEdit();
 
             var text = answer.Text;
-            if (ImGui.InputTextMultiline("##text", ref text, TellBuilder.MaxBytes, new Vector2(-1, ImGui.GetTextLineHeight() * 4)))
+            if (WrappedBox.Draw("##text", ref text, TellBuilder.MaxBytes, new Vector2(-1, ImGui.GetTextLineHeight() * 4)))
                 answer.Text = text;
             changed |= ImGui.IsItemDeactivatedAfterEdit();
 

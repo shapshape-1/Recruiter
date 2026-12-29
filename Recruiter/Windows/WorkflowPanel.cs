@@ -59,6 +59,7 @@ public sealed class WorkflowPanel(
     /// <param name="selected">The players selected in the list.</param>
     public void Draw(Prospect? player, List<Prospect> selected)
     {
+        using var wrap = ImRaii.TextWrapPos(0f);
         recipients = selected.Count > 0 ? selected : player != null ? [player] : [];
         var audience = string.Join('|', recipients.Select(p => p.Key));
         if (audience != pickedFor)
@@ -432,7 +433,7 @@ public sealed class WorkflowPanel(
             ImGui.SetKeyboardFocusHere();
         focusEditor = false;
         var text = TextOf(editing);
-        if (ImGui.InputTextMultiline("##text", ref text, TellBuilder.MaxBytes, new Vector2(-1, ImGui.GetTextLineHeight() * 4)))
+        if (WrappedBox.Draw("##text", ref text, TellBuilder.MaxBytes, new Vector2(-1, ImGui.GetTextLineHeight() * 4)))
         {
             if (script != null)
                 script.Text = text;
@@ -573,7 +574,7 @@ public sealed class WorkflowPanel(
 
         // Edits go straight into the saved answer, so the next person gets the improved version.
         var text = answer.Text;
-        if (ImGui.InputTextMultiline($"###answerText{config.Answers.IndexOf(answer)}", ref text, TellBuilder.MaxBytes,
+        if (WrappedBox.Draw($"###answerText{config.Answers.IndexOf(answer)}", ref text, TellBuilder.MaxBytes,
                 new Vector2(-1, ImGui.GetTextLineHeight() * 4)))
             answer.Text = text;
         saveNeeded |= ImGui.IsItemDeactivatedAfterEdit();
@@ -600,7 +601,7 @@ public sealed class WorkflowPanel(
     {
         ImGui.TextUnformatted("AI reply. Change anything you like, then send it.");
         var text = record.Draft;
-        if (ImGui.InputTextMultiline($"###draft{player.Key}{record.LastReplyUtc?.Ticks}", ref text, TellBuilder.MaxBytes,
+        if (WrappedBox.Draw($"###draft{player.Key}{record.LastReplyUtc?.Ticks}", ref text, TellBuilder.MaxBytes,
                 new Vector2(-1, ImGui.GetTextLineHeight() * 4)))
             record.Draft = text.Length > 0 ? text : " ";
         saveNeeded |= ImGui.IsItemDeactivatedAfterEdit();
