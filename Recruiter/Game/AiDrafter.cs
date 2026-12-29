@@ -44,12 +44,42 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
         ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
     };
 
+    private static readonly Dictionary<string, JsonElement> QuizSchema = new()
+    {
+        ["type"] = JsonSerializer.SerializeToElement("object"),
+        ["properties"] = JsonSerializer.SerializeToElement(new
+        {
+            questions = new
+            {
+                type = "array",
+                items = new
+                {
+                    type = "object",
+                    properties = new { question = new { type = "string" }, known = new { type = "boolean" }, reply = new { type = "string" } },
+                    required = new[] { "question", "known", "reply" },
+                    additionalProperties = false,
+                },
+            },
+        }),
+        ["required"] = JsonSerializer.SerializeToElement(new[] { "questions" }),
+        ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
+    };
+
     private readonly CancellationTokenSource stopping = new();
     private readonly HashSet<string> tried = [];
     private AnthropicClient? client;
     private Task<Draft>? running;
     private string runningKey = string.Empty;
     private DateTime? runningReply;
+
+    private Task<(List<QuizCard> Cards, double Cost)>? quiz;
+    private readonly List<string> quizzed = [];
+
+    /// <param name="Text">What came back, or null when the AI did not finish.</param>
+    private sealed record Answer(string? Text, long InputTokens, long OutputTokens)
+    {
+        public double Cost => (InputTokens * InputPrice) + (OutputTokens * OutputPrice);
+    }
 
     private sealed record Draft(string Meaning, string Reply, long InputTokens, long OutputTokens);
 
@@ -145,6 +175,57 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
 
     public void ResetPractice() => Practice = new ContactRecord();
 
+    /// <summary>Questions from the AI that the user has not gone through yet.</summary>
+    public List<QuizCard> Quiz { get; private set; } = [];
+
+    /// <summary>Estimated cost of the last set of questions in US dollars.</summary>
+    public double QuizCost { get; private set; }
+
+    public bool IsMakingQuiz => quiz != null;
+
+    /// <summary>Asks the AI for questions a player might have, each with an answer from the FAQ.</summary>
+    public void StartQuiz()
+    {
+        if (quiz != null || Client() is not { } api)
+            return;
+        Failed = false;
+        Status = string.Empty;
+        var instructions = Instructions();
+        var request = AiQuiz.Request(config.AiExamples.Select(e => e.Theirs).Concat(quizzed));
+        var token = stopping.Token;
+        quiz = Task.Run(async () =>
+        {
+            var answer = await Send(api, instructions, request, QuizSchema, 6000, token).ConfigureAwait(false);
+            return (answer.Text == null ? [] : AiQuiz.Parse(answer.Text), answer.Cost);
+        }, token);
+    }
+
+    /// <summary>Goes to the next question. An answer is remembered, an empty one skips it.</summary>
+    public void FinishQuizCard(QuizCard card, string answer)
+    {
+        Quiz.Remove(card);
+        quizzed.Add(card.Question);
+        if (answer.Trim().Length == 0)
+            return;
+        AiExample.Add(config.AiExamples, new AiExample { Theirs = card.Question, Yours = answer.Trim(), Taught = true });
+        config.Save();
+    }
+
+    private void FinishQuiz(Task<(List<QuizCard> Cards, double Cost)> task)
+    {
+        if (task.IsCanceled || task.Exception != null)
+        {
+            Fail(Explain(task.Exception?.GetBaseException()));
+            return;
+        }
+
+        (Quiz, QuizCost) = task.Result;
+        config.AiSpent += QuizCost;
+        config.Save();
+        if (Quiz.Count == 0)
+            Status = "The AI did not come up with any questions. Try again.";
+    }
+
     /// <summary>Throws the current draft away and writes another.</summary>
     public void Redo(string key)
     {
@@ -160,6 +241,12 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
         {
             running = null;
             Finish(finished);
+        }
+
+        if (quiz is { IsCompleted: true } made)
+        {
+            quiz = null;
+            FinishQuiz(made);
         }
 
         if (running != null || !IsOn || Failed)
@@ -203,31 +290,38 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
         runningReply = reply;
 
         // Built here on the game's own thread. The request itself touches nothing that the window can change.
-        var instructions = AiPrompt.Instructions(config.AiStyle, config.AiAbout, config.Answers,
-            config.AiExamples.Select(e => (e.Theirs, e.Yours)));
+        var instructions = Instructions();
         var token = stopping.Token;
         running = Task.Run(() => Ask(api, instructions, conversation, token), token);
     }
 
+    private string Instructions() => AiPrompt.Instructions(config.AiStyle, config.AiAbout, config.Answers,
+        config.AiExamples.Select(e => (e.Theirs, e.Yours)));
+
     private static async Task<Draft> Ask(AnthropicClient api, string instructions, string conversation, CancellationToken token)
+    {
+        var answer = await Send(api, instructions, conversation, Schema, 3000, token).ConfigureAwait(false);
+        if (answer.Text == null)
+            return new Draft(string.Empty, string.Empty, answer.InputTokens, answer.OutputTokens);
+        using var json = JsonDocument.Parse(answer.Text);
+        return new Draft(json.RootElement.GetProperty("meaning").GetString() ?? string.Empty,
+            AiPrompt.Clean(json.RootElement.GetProperty("reply").GetString() ?? string.Empty), answer.InputTokens, answer.OutputTokens);
+    }
+
+    private static async Task<Answer> Send(AnthropicClient api, string instructions, string message,
+        Dictionary<string, JsonElement> schema, int maxTokens, CancellationToken token)
     {
         var response = await api.Messages.Create(new MessageCreateParams
         {
             Model = Model,
-            MaxTokens = 3000,
+            MaxTokens = maxTokens,
             System = instructions,
-            OutputConfig = new OutputConfig { Effort = Effort.Low, Format = new JsonOutputFormat { Schema = Schema } },
-            Messages = [new UserMessageParam { Content = conversation }],
+            OutputConfig = new OutputConfig { Effort = Effort.Low, Format = new JsonOutputFormat { Schema = schema } },
+            Messages = [new UserMessageParam { Content = message }],
         }, token).ConfigureAwait(false);
 
-        var usage = (response.Usage.InputTokens, response.Usage.OutputTokens);
-        if (response.StopReason != "end_turn")
-            return new Draft(string.Empty, string.Empty, usage.InputTokens, usage.OutputTokens);
-
-        var text = response.Content.Select(b => b.Value).OfType<TextBlock>().Last().Text;
-        using var json = JsonDocument.Parse(text);
-        return new Draft(json.RootElement.GetProperty("meaning").GetString() ?? string.Empty,
-            AiPrompt.Clean(json.RootElement.GetProperty("reply").GetString() ?? string.Empty), usage.InputTokens, usage.OutputTokens);
+        var text = response.StopReason == "end_turn" ? response.Content.Select(b => b.Value).OfType<TextBlock>().Last().Text : null;
+        return new Answer(text, response.Usage.InputTokens, response.Usage.OutputTokens);
     }
 
     private void Finish(Task<Draft> task)

@@ -1055,3 +1055,27 @@ public class GuideTests
         Assert.StartsWith("Right-click any", Guide.Talking(3, 2));
     }
 }
+
+public class AiQuizTests
+{
+    [Fact]
+    public void Leaves_the_answer_empty_when_the_facts_do_not_cover_it()
+    {
+        const string json = """
+            {"questions":[
+            {"question":"do you have a house?","known":true,"reply":"We do {first}!\nCome see it :)"},
+            {"question":"any savage statics?","known":false,"reply":"Sure, lots!"},
+            {"question":" ","known":true,"reply":"x"}]}
+            """;
+        Assert.Equal([new QuizCard("do you have a house?", "We do {first}! Come see it :)"), new QuizCard("any savage statics?", "")], AiQuiz.Parse(json));
+    }
+
+    [Fact]
+    public void Asks_for_new_questions_only()
+    {
+        Assert.DoesNotContain("Do not ask these again", AiQuiz.Request([]));
+        var text = AiQuiz.Request(["House?", "house? ", "Discord?"]);
+        Assert.EndsWith("- House?\n- Discord?", text);
+        Assert.Contains($"Write {AiQuiz.Count} different questions", text);
+    }
+}

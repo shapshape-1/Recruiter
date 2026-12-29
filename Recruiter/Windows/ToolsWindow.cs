@@ -25,6 +25,8 @@ public sealed class ToolsWindow : Window
     private ChatLine? correcting;
     private string correction = string.Empty;
     private bool taught;
+    private QuizCard? quizCard;
+    private string quizAnswer = string.Empty;
 
     public ToolsWindow(Configuration config, ContactHistory history, AiDrafter ai)
         : base("Recruiter: AI, answers, scoreboard and sharing###RecruiterTools")
@@ -136,7 +138,11 @@ public sealed class ToolsWindow : Window
             ai.Retry();
 
         if (tryOpen && ai.HasKey)
+        {
             DrawPractice();
+            DrawQuiz();
+        }
+
         DrawLearned();
 
         ImGui.Separator();
@@ -169,9 +175,66 @@ public sealed class ToolsWindow : Window
         config.Save();
     }
 
+    /// <summary>The other way around: the AI thinks of the questions and the user checks the answers.</summary>
+    private void DrawQuiz()
+    {
+        using var id = ImRaii.PushId("quiz");
+        ImGui.Separator();
+        ImGui.TextColored(Theme.Blue, "The AI asks, you answer");
+        if (ai.IsMakingQuiz)
+        {
+            ImGui.TextColored(Theme.Blue, "Thinking of questions...");
+            return;
+        }
+
+        var card = ai.Quiz.FirstOrDefault();
+        if (card != quizCard)
+        {
+            quizCard = card;
+            quizAnswer = card?.Answer ?? string.Empty;
+        }
+
+        if (card == null)
+        {
+            ImGui.TextWrapped($"Get {AiQuiz.Count} questions a player might ask about your FC. The answers are filled in from your FC FAQ, so you only fix what is off.");
+            if (ImGui.Button(ai.QuizCost > 0 ? $"Give me {AiQuiz.Count} more" : $"Give me {AiQuiz.Count} questions"))
+            {
+                // The newest FAQ, even if it was not saved yet.
+                config.AiAbout = faqText;
+                ai.StartQuiz();
+            }
+
+            ImGui.SameLine();
+            ImGui.TextDisabled(ai.QuizCost > 0 ? $"The last {AiQuiz.Count} cost about ${ai.QuizCost:0.0000}." : "Uses API credit, usually well under a cent.");
+            return;
+        }
+
+        if (ai.Quiz.Count > 1)
+            ImGui.TextDisabled($"{ai.Quiz.Count} questions to go");
+        else
+            ImGui.TextDisabled("Last question");
+        using (ImRaii.PushColor(ImGuiCol.Text, Theme.Lavender))
+            ImGui.TextWrapped($"Player: {card.Question}");
+        if (card.Answer.Length > 0)
+            ImGui.TextColored(Theme.Green, "Your answer, from what the AI knows. Change anything you like.");
+        else
+            ImGui.TextColored(Theme.Amber, "Your FC FAQ does not cover this yet. Write the answer yourself, or skip it.");
+        WrappedBox.Draw($"##answer{card.Question}", ref quizAnswer, TellBuilder.MaxBytes, new Vector2(-1, ImGui.GetTextLineHeight() * 4));
+        using (ImRaii.Disabled(quizAnswer.Trim().Length == 0))
+        {
+            if (ImGui.Button("Teach the AI this"))
+                ai.FinishQuizCard(card, quizAnswer);
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("Skip"))
+            ai.FinishQuizCard(card, string.Empty);
+    }
+
     private void DrawPractice()
     {
         ImGui.Separator();
+        ImGui.TextColored(Theme.Blue, "You ask, the AI answers");
         ImGui.TextUnformatted("Ask something the way a player would. Only you see this, nothing is sent in game.");
         ImGui.TextColored(Theme.Amber, "Uses API credit: each question costs a little, usually well under a cent.");
         ImGui.TextColored(Theme.Green, "Trains your AI: fix the reply and press Teach the AI this. It reads your version before every later reply, so it sounds more like you.");
