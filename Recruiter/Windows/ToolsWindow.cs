@@ -390,17 +390,18 @@ public sealed class ToolsWindow : Window
     private void DrawScoreboard()
     {
         var board = config.Scoreboard;
-        using (var table = ImRaii.Table("scores", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInner))
+        using (var table = ImRaii.Table("scores", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInner))
         {
             if (table)
             {
-                foreach (var header in new[] { "Intro", "Sent", "Replies", "Reply rate", "Joined" })
+                foreach (var header in new[] { "Intro", "Sent", "Replies", "Reply rate", "Joined", "Join rate" })
                     ImGui.TableSetupColumn(header);
                 ImGui.TableHeadersRow();
                 foreach (var (script, stats) in board.Openings(config.Messages))
                 {
                     var rate = stats.Sent == 0 ? "-" : $"{100 * stats.Replies / stats.Sent}%";
-                    foreach (var cell in new[] { script, $"{stats.Sent}", $"{stats.Replies}", rate, $"{stats.Joins}" })
+                    var joinRate = stats.Sent == 0 ? "-" : $"{100.0 * stats.Joins / stats.Sent:0.0}%";
+                    foreach (var cell in new[] { script, $"{stats.Sent}", $"{stats.Replies}", rate, $"{stats.Joins}", joinRate })
                     {
                         ImGui.TableNextColumn();
                         ImGui.TextUnformatted(cell);
