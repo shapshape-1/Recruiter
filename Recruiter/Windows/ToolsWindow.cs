@@ -420,6 +420,8 @@ public sealed class ToolsWindow : Window
         var (contacted, invited, recruited, no) = history.Totals();
         ImGui.Spacing();
         ImGui.TextWrapped($"Everyone so far: {contacted} contacted. Of those, {recruited} recruited, {invited} invited but not joined yet, and {no} marked do not contact.");
+        if (history.BlockedAutomatically > 0)
+            ImGui.TextWrapped($"{history.BlockedAutomatically} more were never contacted and are marked do not contact by themselves, because they are in a Free Company or from another world.");
         ImGui.Spacing();
         ImGui.Separator();
         DrawDeepSearches();

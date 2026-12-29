@@ -43,6 +43,7 @@ public sealed unsafe class PlayerSearch
     private static readonly TimeSpan StaleTime = TimeSpan.FromHours(1);
 
     private readonly Configuration config;
+    private readonly ContactHistory history;
     private readonly Dictionary<string, Prospect> found = [];
     private List<Prospect> previous = [];
     private SearchPlan? plan;
@@ -93,9 +94,10 @@ public sealed unsafe class PlayerSearch
     /// <summary>Everyone ever found, also after a new list was started.</summary>
     public PlayerDatabase Database { get; } = PlayerStore.LoadDatabase();
 
-    public PlayerSearch(Configuration config)
+    public PlayerSearch(Configuration config, ContactHistory history)
     {
         this.config = config;
+        this.history = history;
 
         // Lists from before there was a database.
         Remember(Results);
@@ -105,6 +107,16 @@ public sealed unsafe class PlayerSearch
 
     /// <summary>Makes sure someone is in the database, also when no search ever found them.</summary>
     public void Keep(Prospect player) => Remember([player]);
+
+    /// <summary>Marks everyone in the database who cannot join as do not contact.</summary>
+    public void BlockUnavailable()
+    {
+        if (!Plugin.PlayerState.IsLoaded)
+            return;
+        var homeWorld = Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText().Trim() ?? string.Empty;
+        if (history.BlockUnavailable(Database.Players, homeWorld) > 0)
+            config.Save();
+    }
 
     private void Remember(IEnumerable<Prospect> players)
     {
@@ -148,6 +160,7 @@ public sealed unsafe class PlayerSearch
         Status = reason;
         PlayerStore.Save(Results);
         Remember(found.Values);
+        BlockUnavailable();
     }
 
     /// <summary>After an empty search, takes over whatever the user finds in the game's own window.</summary>
@@ -430,6 +443,7 @@ public sealed unsafe class PlayerSearch
             Results = replaced;
         PlayerStore.Save(Results);
         Remember(found.Values);
+        BlockUnavailable();
         var known = previous.Select(p => p.Key).ToHashSet();
         var added = found.Keys.Count(k => !known.Contains(k));
         var zones = found.Values.Select(p => p.Location).Where(l => l.Length > 0).Distinct().Count();

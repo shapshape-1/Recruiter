@@ -58,6 +58,9 @@ public sealed class Configuration : IPluginConfiguration
     public Scoreboard Scoreboard { get; set; } = new();
     public Dictionary<string, ContactRecord> Contacts { get; set; } = [];
 
+    /// <summary>Players marked do not contact by themselves, see <see cref="ContactHistory.BlockUnavailable"/>.</summary>
+    public Dictionary<string, bool> Unavailable { get; set; } = [];
+
     public static Configuration Load()
     {
         var config = Plugin.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();

@@ -14,7 +14,7 @@ public sealed partial class MainWindow
 {
     private static readonly (string Name, float Width)[] DatabaseColumns =
     [
-        ("#", 40), ("Name", 150), ("Reached out", 150), ("Last seen", 130), ("Type", 110), ("World", 90), ("Job", 45),
+        ("#", 40), ("Name", 150), ("Reached out", 200), ("Last seen", 130), ("Type", 110), ("World", 90), ("Job", 45),
         ("Location", 170), ("FC", 60), ("First saved", 130), ("Last contact", 130), ("Last reply", 130), ("Chat lines", 75),
     ];
 
@@ -160,6 +160,8 @@ public sealed partial class MainWindow
         if (record == null)
         {
             ImGui.TextUnformatted("You have not contacted them yet.");
+            if (history.IsBlockedAutomatically(player.Key))
+                ImGui.TextUnformatted("Marked do not contact by itself, because they were in a Free Company or are from another world. To undo it, right-click them and choose Allow contact again.");
             return;
         }
 

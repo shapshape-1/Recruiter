@@ -111,6 +111,7 @@ public sealed partial class MainWindow : Window
         hideContacted = hideInCompany = homeWorldOnly = true;
         find = string.Empty;
         SortByFit();
+        search.BlockUnavailable();
         if (history.WaitingCount > 0)
             openTab = ListTab.Talking;
 
@@ -227,7 +228,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Always says what to do now, so nobody has to know the steps.</summary>
     private void DrawNext(List<Prospect> visible, Prospect? reading)
     {
-        bool IsFresh(Prospect p) => !p.IsTrial && !history.WasContacted(p.Key);
+        bool IsFresh(Prospect p) => !p.IsTrial && !history.WasContacted(p.Key) && !history.IsDoNotContact(p.Key);
         var text = browsing ? Guide.Database(visible.Count, selectedPlayers.Count)
             : !talking && find.Trim().Length > 0 && !selectedPlayers.Exists(IsFresh) ? Guide.Finding(find, visible.Count)
             : !talking
@@ -364,6 +365,8 @@ public sealed partial class MainWindow : Window
         var record = history.Find(player.Key);
         if (record is { Waiting: true })
             return ("Your turn", Theme.Lavender);
+        if (history.IsBlockedAutomatically(player.Key))
+            return (player.World != HomeWorld ? "Do not contact (other world)" : "Do not contact (in an FC)", Theme.Red);
         if (record?.DoNotContact == true)
             return ("Do not contact", Theme.Red);
         if (record?.Shared == true && record.Script.Length == 0 && record.Status == ContactStatus.Contacted)
@@ -695,7 +698,7 @@ public sealed partial class MainWindow : Window
         ImGui.Separator();
 
         // The two ways it can end. Also for members who wrote again or were marked do not contact.
-        var blocked = record?.DoNotContact == true;
+        var blocked = history.IsDoNotContact(player.Key);
         var isTalking = history.IsTalking(player.Key, DateTime.UtcNow);
         if ((!history.IsRecruited(player.Key) || blocked || isTalking) && Item("Mark as recruited", Guide.MarkJoined))
             Change([player], p => history.MarkRecruited(p.Key, DateTime.UtcNow));
@@ -862,7 +865,7 @@ public sealed partial class MainWindow : Window
     {
         var problem = search.IsRunning ? "wait for the search, or press Stop search"
             : inviter.IsRunning ? "wait until the current invite is done"
-            : record?.DoNotContact == true ? "marked do not contact"
+            : history.IsDoNotContact(player.Key) ? "marked do not contact"
             : record?.Status == ContactStatus.Joined ? "already recruited"
             : player.IsTrial ? "free trial players cannot join"
             : player.World != HomeWorld ? $"they are from {player.World}"

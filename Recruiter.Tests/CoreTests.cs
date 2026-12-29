@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Recruiter.Core;
 using Xunit;
@@ -265,6 +266,32 @@ public class ReplyTests
         Assert.Equal(["A A", "B B"], loaded.Players.Select(p => p.Name));
         var player = loaded.Players.First();
         Assert.Equal(("WHM", Now, Now.AddDays(-100), PlayerActivity.Unknown), (player.Job, player.LastSeenUtc, player.FirstSeenUtc, player.Activity));
+    }
+
+    [Fact]
+    public void People_who_cannot_join_are_blocked_without_counting_as_contacted()
+    {
+        var blocks = new Dictionary<string, bool>();
+        var history = new ContactHistory([], new Scoreboard(), blocks);
+        history.Record("Member A@Odin", ContactStatus.Invited, "", Now);
+        Prospect[] found =
+        [
+            Prospect.FromKey("Free A@Odin"), Prospect.FromKey("Far A@Shiva"),
+            Prospect.FromKey("Taken A@Odin") with { CompanyTag = "FC" }, Prospect.FromKey("Member A@Odin") with { CompanyTag = "NOIR" },
+        ];
+        Assert.Equal(0, history.BlockUnavailable(found, string.Empty));
+        Assert.Equal(2, history.BlockUnavailable(found, "Odin"));
+        Assert.Equal([false, true, true, false], found.Select(p => history.IsDoNotContact(p.Key)));
+        Assert.False(history.WasContacted("Taken A@Odin"));
+        Assert.Equal((1, 0), (history.Totals().Contacted, history.Totals().DoNotContact));
+
+        // Allowed by hand: new again, and the next search leaves them alone.
+        history.SetDoNotContact("Taken A@Odin", false, Now);
+        Assert.Equal(0, history.BlockUnavailable(found, "Odin"));
+        Assert.False(history.IsDoNotContact("Taken A@Odin"));
+        Assert.False(history.WasContacted("Taken A@Odin"));
+        Assert.Equal(1, history.BlockedAutomatically);
+        Assert.True(new ContactHistory([], new Scoreboard(), blocks).IsDoNotContact("Far A@Shiva"));
     }
 
     [Fact]

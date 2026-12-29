@@ -93,8 +93,13 @@ public sealed class ContactHistory
     private readonly Dictionary<string, ContactRecord> records;
     private readonly Scoreboard scoreboard;
 
-    public ContactHistory(Dictionary<string, ContactRecord> records, Scoreboard scoreboard)
+    // Players who were never contacted and cannot join. True while blocked, false once the user allowed or contacted
+    // them, so they are not blocked again. Kept apart from the records, because those count as contacted.
+    private readonly Dictionary<string, bool> unavailable;
+
+    public ContactHistory(Dictionary<string, ContactRecord> records, Scoreboard scoreboard, Dictionary<string, bool>? unavailable = null)
     {
+        this.unavailable = unavailable ?? [];
         this.records = records;
         this.scoreboard = scoreboard;
 
@@ -120,6 +125,7 @@ public sealed class ContactHistory
     {
         if (!records.TryGetValue(key, out var record))
             records[key] = record = new ContactRecord();
+        LiftBlock(key);
         record.LastContactUtc = utcNow;
         record.Message = message;
         record.Script = script;
@@ -154,10 +160,46 @@ public sealed class ContactHistory
             record.SentScripts.Add(script);
     }
 
-    public bool IsDoNotContact(string key) => records.TryGetValue(key, out var record) && record.DoNotContact;
+    public bool IsDoNotContact(string key) =>
+        IsBlockedAutomatically(key) || (records.TryGetValue(key, out var record) && record.DoNotContact);
+
+    public bool IsBlockedAutomatically(string key) => unavailable.GetValueOrDefault(key);
+
+    public int BlockedAutomatically => unavailable.Values.Count(blocked => blocked);
+
+    /// <summary>
+    /// Marks everyone who is in a Free Company or from another world as do not contact. Leaves out anyone who was
+    /// contacted before, because they may be a member or in a conversation, and anyone the user allowed again.
+    /// </summary>
+    /// <returns>How many players were marked.</returns>
+    public int BlockUnavailable(IEnumerable<Prospect> players, string homeWorld)
+    {
+        // Not logged in, so everyone would seem to be from another world.
+        if (homeWorld.Length == 0)
+            return 0;
+        var count = 0;
+        foreach (var player in players)
+        {
+            if ((player.CompanyTag.Length > 0 || player.World != homeWorld) && !records.ContainsKey(player.Key) && unavailable.TryAdd(player.Key, true))
+                count++;
+        }
+
+        return count;
+    }
+
+    private void LiftBlock(string key)
+    {
+        if (unavailable.ContainsKey(key))
+            unavailable[key] = false;
+    }
 
     public void SetDoNotContact(string key, bool value, DateTime utcNow)
     {
+        LiftBlock(key);
+
+        // Someone who was only blocked automatically counts as new again.
+        if (!value && !records.ContainsKey(key))
+            return;
         if (!records.TryGetValue(key, out var record))
             records[key] = record = new ContactRecord { LastContactUtc = utcNow };
         record.DoNotContact = value;
@@ -199,6 +241,7 @@ public sealed class ContactHistory
     {
         if (!records.TryGetValue(key, out var record))
             records[key] = record = new ContactRecord { LastContactUtc = utcNow };
+        LiftBlock(key);
         MarkJoined(key, utcNow);
         SkipWelcome(key);
         record.DoNotContact = false;

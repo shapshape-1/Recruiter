@@ -37,8 +37,8 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         var config = Configuration.Load();
-        var history = new ContactHistory(config.Contacts, config.Scoreboard);
-        search = new PlayerSearch(config);
+        var history = new ContactHistory(config.Contacts, config.Scoreboard, config.Unavailable);
+        search = new PlayerSearch(config, history);
         sender = new MessageSender(config, history);
         inviter = new CompanyInviter(config, history, sender);
         inbox = new ReplyInbox(config, history);
