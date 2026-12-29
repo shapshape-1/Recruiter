@@ -67,7 +67,6 @@ public sealed unsafe class PlayerSearch : IDisposable
 
     // How many the searches of everywhere at once found, to tell how many of them the areas added.
     private int foundEverywhere;
-    private ProspectKind kindsEverywhere;
     private uint lastCount;
     private DateTime startAt;
     private DateTime requestedAt;
@@ -146,7 +145,6 @@ public sealed unsafe class PlayerSearch : IDisposable
         found.Clear();
         ShowResults(DateTime.MinValue);
         rawTotal = foundEverywhere = 0;
-        kindsEverywhere = ProspectKind.None;
         plan = new SearchPlan(mode == SearchMode.Deep ? Areas() : null);
         pace = new SearchPace();
         requested = held = false;
@@ -266,20 +264,9 @@ public sealed unsafe class PlayerSearch : IDisposable
         }
 
         var kinds = Collect();
-        var allKinds = true;
-        if (plan.Current is { IsTrial: true })
-        {
-            // A full answer may hold only one kind, just because there was no room for the other.
-            allKinds = count >= SearchPlan.GameLimit || (kinds & kindsEverywhere) == kindsEverywhere;
-            Plugin.Log.Information("Player search for both kinds at once: {Count} returned, {Result}", count, count > 0 && allKinds ? "works" : "searching them one by one");
-        }
-        else if (plan.Current?.Area == null)
-        {
+        if (plan.Current?.Area == null)
             foundEverywhere = found.Count;
-            kindsEverywhere |= kinds;
-        }
-
-        plan.Complete((int)count, !done, allKinds, OthersSeen(plan.Current));
+        plan.Complete((int)count, !done, kinds, OthersSeen(plan.Current));
         requested = false;
         startAt = now + pace.Pause;
         ShowResults(DateTime.MinValue);

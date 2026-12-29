@@ -403,15 +403,16 @@ public class ReplyTests
 public class SearchPlanTests
 {
     [Fact]
-    public void Quiet_world_needs_two_searches()
+    public void Quiet_world_needs_one_search()
     {
-        var plan = new SearchPlan();
-        Assert.Equal(new SearchStep(ProspectKind.NewAdventurer, 1, 100), plan.Current);
-        plan.Complete(120);
-        Assert.Equal(new SearchStep(ProspectKind.Returner, 1, 100), plan.Current);
-        plan.Complete(0);
-        Assert.Null(plan.Current);
-        Assert.False(plan.Incomplete);
+        Assert.Equal(["every zone Both 1-100"], Run(new SearchPlan(), (plan, _) => plan.Complete(120)));
+    }
+
+    [Fact]
+    public void Looks_for_a_missing_kind_alone()
+    {
+        var steps = Run(new SearchPlan(), (plan, step) => plan.Complete(7, kinds: step.Kind == ProspectKind.Both ? ProspectKind.NewAdventurer : step.Kind));
+        Assert.Equal(["every zone Both 1-100", "every zone Returner 1-100"], steps);
     }
 
     [Fact]
@@ -424,10 +425,10 @@ public class SearchPlanTests
         var plan = new SearchPlan();
         while (plan.Current is { } step)
         {
-            var hits = world.Where(p => p.Kind == step.Kind && p.Level >= step.MinLevel && p.Level <= step.MaxLevel
+            var hits = world.Where(p => step.Kind.HasFlag(p.Kind) && p.Level >= step.MinLevel && p.Level <= step.MaxLevel
                 && (step.Jobs & (1ul << p.Job)) != 0).Take(SearchPlan.GameLimit).ToList();
             found.UnionWith(hits.Select(h => h.Id));
-            plan.Complete(hits.Count);
+            plan.Complete(hits.Count, kinds: hits.Aggregate(ProspectKind.None, (kinds, p) => kinds | p.Kind));
         }
 
         Assert.Equal(world.Count, found.Count);
@@ -470,8 +471,7 @@ public class SearchPlanTests
         var steps = Run(new SearchPlan(TwoAreas), (plan, step) => plan.Complete(5, othersSeen: HasOthers(step)));
         Assert.Equal(
         [
-            "every zone NewAdventurer 1-100", "every zone Returner 1-100", "every zone Both 1-100",
-            "La Noscea Both 1-100", "Old Sharlayan Both 1-100",
+            "every zone Both 1-100", "La Noscea Both 1-100", "Old Sharlayan Both 1-100",
         ], steps);
     }
 
@@ -479,42 +479,53 @@ public class SearchPlanTests
     public void Splits_a_full_area_into_zones_before_levels()
     {
         var steps = Run(new SearchPlan(TwoAreas), (plan, step) => plan.Complete(
-            step.IsTrial || step.Area?.Zones.Count == 3 || (step.Place == "Limsa Lominsa" && step.MaxLevel - step.MinLevel == 99) ? SearchPlan.GameLimit : 5,
+            step.Area?.Zones.Count == 3 || (step.Place == "Limsa Lominsa" && step.MaxLevel - step.MinLevel == 99) ? SearchPlan.GameLimit : 5,
             othersSeen: HasOthers(step)));
         Assert.Equal(
         [
             "La Noscea Both 1-100", "Limsa Lominsa Both 1-100", "Limsa Lominsa Both 1-50", "Limsa Lominsa Both 51-100",
             "La Noscea Both 1-100", "Old Sharlayan Both 1-100",
-        ], steps.Skip(3));
+        ], steps.Skip(1));
     }
 
     [Fact]
     public void Searches_the_other_zones_alone_when_nobody_was_seen_in_one()
     {
         var steps = Run(new SearchPlan(TwoAreas), (plan, _) => plan.Complete(5));
-        Assert.Equal(["La Noscea Both 1-100", "Old Sharlayan Both 1-100", "The Wolves' Den Both 1-100", "La Noscea Both 1-100"], steps.Skip(3));
+        Assert.Equal(["La Noscea Both 1-100", "Old Sharlayan Both 1-100", "The Wolves' Den Both 1-100", "La Noscea Both 1-100"], steps.Skip(1));
     }
 
-    [Theory]
-    [InlineData(0, true)]
-    [InlineData(5, false)]
-    public void Searches_each_kind_alone_when_the_game_cannot_do_both(int returned, bool allKinds)
+    [Fact]
+    public void Searches_each_kind_alone_when_the_game_does_not_look_for_both()
     {
+        // The game only answers searches for one kind.
         var steps = Run(new SearchPlan(TwoAreas), (plan, step) =>
-            plan.Complete(step.IsTrial ? returned : 5, false, !step.IsTrial || allKinds, HasOthers(step)));
+            plan.Complete(step.Kind == ProspectKind.Both ? 0 : 5, kinds: step.Kind, othersSeen: HasOthers(step)));
         Assert.Equal(
         [
+            "every zone NewAdventurer 1-100", "every zone Returner 1-100",
             "La Noscea NewAdventurer 1-100", "La Noscea Returner 1-100", "Old Sharlayan NewAdventurer 1-100", "Old Sharlayan Returner 1-100",
-        ], steps.Skip(3));
+        ], steps.Skip(1));
+    }
+
+    [Fact]
+    public void Keeps_looking_for_both_when_a_kind_is_just_not_online()
+    {
+        var steps = Run(new SearchPlan(TwoAreas), (plan, step) =>
+            plan.Complete(step.Kind == ProspectKind.Returner ? 0 : 5, kinds: ProspectKind.NewAdventurer, othersSeen: HasOthers(step)));
+        Assert.Equal(["every zone Returner 1-100", "La Noscea Both 1-100", "Old Sharlayan Both 1-100"], steps.Skip(1));
     }
 
     [Fact]
     public void Skips_the_areas_when_nobody_is_found_anywhere()
     {
         var plan = new SearchPlan(TwoAreas);
-        plan.Complete(0);
-        plan.Complete(0);
+
+        // Both kinds together, and then each alone.
+        for (var i = 0; i < 3; i++)
+            plan.Complete(0);
         Assert.Null(plan.Current);
+        Assert.Equal(1, plan.Progress);
     }
 
     [Fact]
@@ -591,7 +602,6 @@ public class SearchPlanTests
     {
         var plan = new SearchPlan();
         plan.Complete(40, true);
-        plan.Complete(3);
         Assert.Null(plan.Current);
         Assert.True(plan.Incomplete);
     }
