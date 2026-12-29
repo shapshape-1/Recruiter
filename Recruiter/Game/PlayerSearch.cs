@@ -20,7 +20,7 @@ public enum SearchMode
     /// <summary>The same search, added to the list.</summary>
     Refresh,
 
-    /// <summary>The same search and then every area one by one, added to the list. Takes longer.</summary>
+    /// <summary>The same search and then every area, two at a time, added to the list. Takes longer.</summary>
     Deep,
 }
 
@@ -253,7 +253,7 @@ public sealed unsafe class PlayerSearch : IDisposable
             kindsEverywhere |= kinds;
         }
 
-        plan.Complete((int)count, !done, allKinds);
+        plan.Complete((int)count, !done, allKinds, SecondSeen(plan.Current));
         requested = false;
         startAt = now + pace.Pause;
         ShowResults(DateTime.MinValue);
@@ -385,6 +385,11 @@ public sealed unsafe class PlayerSearch : IDisposable
         {
             proxy->LocationIDs[0] = area.Place;
             proxy->LocationCount = 1;
+            if (step.Second is { } second)
+            {
+                proxy->LocationIDs[1] = second.Place;
+                proxy->LocationCount = 2;
+            }
         }
 
         proxy->OnlineStatusMask = (step.Kind.HasFlag(ProspectKind.NewAdventurer) ? (ulong)OnlineStatus.NewAdventurer : 0)
@@ -404,10 +409,10 @@ public sealed unsafe class PlayerSearch : IDisposable
             ProspectKind.Returner => "Returners",
             _ => "New Adventurers and Returners",
         };
-        Status = $"Searching {step.Area?.Name ?? "every zone"} for {who}, level {step.MinLevel}-{step.MaxLevel}... {found.Count} found so far.";
+        Status = $"Searching {step.Place} for {who}, level {step.MinLevel}-{step.MaxLevel}... {found.Count} found so far.";
     }
 
-    /// <summary>Every area in the game's own Player Search list, one by one.</summary>
+    /// <summary>Every area in the game's own Player Search list.</summary>
     private static List<SearchArea> Areas() =>
         Plugin.Data.GetExcelSheet<PlayerSearchSubLocation>()
             .Where(row => row.PlaceName.RowId != 0)
@@ -464,6 +469,32 @@ public sealed unsafe class PlayerSearch : IDisposable
         }
 
         return kinds;
+    }
+
+    /// <summary>Whether someone in the results is in the second area of the search, and not also in the first.</summary>
+    private static bool SecondSeen(SearchStep? step)
+    {
+        var proxy = InfoProxySearch.Instance();
+        if (step is not { Area: { } first, Second: { } second } || proxy == null || proxy->CharData == null)
+            return false;
+
+        var territories = Plugin.Data.GetExcelSheet<TerritoryType>();
+        foreach (ref readonly var entry in proxy->CharDataSpan)
+        {
+            if (territories.GetRowOrDefault(entry.Location) is not { } territory)
+                continue;
+
+            // An area can be one zone, or a whole region such as La Noscea.
+            string?[] names =
+            [
+                territory.PlaceName.ValueNullable?.Name.ExtractText(), territory.PlaceNameZone.ValueNullable?.Name.ExtractText(),
+                territory.PlaceNameRegion.ValueNullable?.Name.ExtractText(),
+            ];
+            if (names.Contains(second.Name) && !names.Contains(first.Name))
+                return true;
+        }
+
+        return false;
     }
 
     private void ShowResults(DateTime offlineBefore) => Results = ProspectList.Merge(previous, found, offlineBefore);
