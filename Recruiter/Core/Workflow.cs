@@ -58,6 +58,15 @@ public static class Workflow
         return fits && next != Recruit ? next : NeedsAnswer;
     }
 
+    /// <summary>The step to point at: the current one, or while waiting for them, the one that normally follows.</summary>
+    public static int UpNext(ContactRecord? record, IReadOnlyList<MessageTemplate> scripts, IEnumerable<QuickAnswer> answers)
+    {
+        var current = Current(record, scripts, answers);
+        if (current == AwaitingReply)
+            return Next(record!, scripts);
+        return record is { Status: ContactStatus.Invited, DoNotContact: false } ? Welcome : current;
+    }
+
     /// <summary>The first step after what they already got.</summary>
     public static int Next(ContactRecord record, IReadOnlyList<MessageTemplate> scripts)
     {

@@ -40,8 +40,11 @@ public sealed class WorkflowPanel(
     // Changes to the list of scripts wait until it has been drawn.
     private Action? change;
 
-    /// <summary>Raised when messages to the selected players are on their way.</summary>
-    public event Action? Sent;
+    /// <summary>Raised with the players when messages to them, or an invite, are on their way.</summary>
+    public event Action<List<Prospect>>? Sent;
+
+    /// <summary>Raised when the user is done with the player shown.</summary>
+    public event Action? MoveOn;
 
     /// <summary>Raised when the user leaves a reply for later.</summary>
     public event Action? Skipped;
@@ -90,6 +93,7 @@ public sealed class WorkflowPanel(
     {
         var record = player == null ? null : history.Find(player.Key);
         var current = recipients.Count == 0 ? Workflow.Finished : Workflow.Current(record, config.Messages, config.Answers);
+        var upNext = recipients.Count == 0 ? Workflow.Finished : Workflow.UpNext(record, config.Messages, config.Answers);
         var choice = picked ?? current switch
         {
             Workflow.Recruit => SpecialScripts.Recruit,
@@ -112,20 +116,20 @@ public sealed class WorkflowPanel(
             var width = versions.Sum(v => ImGui.CalcTextSize(Label(v)).X + StepGap + (ImGui.GetFrameHeight() * 1.5f)) + (60 * ImGuiHelpers.GlobalScale);
             if (step > 1)
                 Arrow(right, width);
-            DrawStep(versions, step, current, record, choice);
+            DrawStep(versions, step, upNext, record, choice);
         }
 
         if (steps.Count > 0)
             Arrow(right, 170 * ImGuiHelpers.GlobalScale);
         var done = record?.Status is ContactStatus.Invited or ContactStatus.Joined;
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(StepColor(current == Workflow.Recruit, done), $"{steps.Count + 1}.");
+        ImGui.TextColored(StepColor(upNext == Workflow.Recruit, done), $"{steps.Count + 1}.");
         ImGui.SameLine(0, NumberGap);
-        DrawSpecial(SpecialScripts.Recruit, $"Recruit{(done ? " (done)" : string.Empty)}", choice, StepColor(current == Workflow.Recruit, done), "Sends the Free Company invite and this message. Always comes after your own steps.");
+        DrawSpecial(SpecialScripts.Recruit, $"Recruit{(done ? " (done)" : string.Empty)}", choice, StepColor(upNext == Workflow.Recruit, done), "Sends the Free Company invite and this message. Always comes after your own steps.");
         DropTarget(steps.Count + 1);
         Arrow(right, 190 * ImGuiHelpers.GlobalScale);
         var welcomed = record?.SentScripts.Contains(SpecialScripts.Welcome) == true;
-        var welcomeColor = StepColor(current == Workflow.Welcome, welcomed);
+        var welcomeColor = StepColor(upNext == Workflow.Welcome, welcomed);
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(welcomeColor, $"{steps.Count + 2}.");
         ImGui.SameLine(0, NumberGap);
@@ -151,9 +155,24 @@ public sealed class WorkflowPanel(
         // Their reply needs its own answer, which has its own Send button below.
         if (choice.Length > 0 || record?.Waiting != true)
             DrawSendButton(choice);
-        ImGui.TextDisabled(current == Workflow.AwaitingReply && picked == null
-            ? $"Waiting for {player!.Name} to reply. The next step lights up if it fits what they say."
-            : "Pick a message and press Send. Right-click to edit it, drag to change the order.");
+        var waitsFor = current == Workflow.AwaitingReply ? "reply" : record?.Status == ContactStatus.Invited && !record.Waiting ? "join" : string.Empty;
+        if (waitsFor.Length > 0 && picked == null && player != null)
+        {
+            var next = upNext switch
+            {
+                Workflow.Recruit => "Recruit",
+                Workflow.Welcome => "Welcome",
+                _ => $"Step {upNext}",
+            };
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(Theme.Yellow, $"{next} is up next, once {player.Name} {(waitsFor == "join" ? "joins" : "replies")}.");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Go to the next player"))
+                MoveOn?.Invoke();
+            return;
+        }
+
+        ImGui.TextDisabled("Pick a message and press Send. Right-click to edit it, drag to change the order.");
     }
 
     private void DrawStep(List<MessageTemplate> versions, int step, int current, ContactRecord? record, string choice)
@@ -268,6 +287,7 @@ public sealed class WorkflowPanel(
         if (id == SpecialScripts.Recruit)
         {
             inviter.Start(to[0]);
+            Sent?.Invoke(to);
         }
         else
         {
@@ -275,7 +295,7 @@ public sealed class WorkflowPanel(
             if (!sender.IsSending)
                 return;
             nextUp.ClearPicks();
-            Sent?.Invoke();
+            Sent?.Invoke(to);
         }
 
         picked = null;

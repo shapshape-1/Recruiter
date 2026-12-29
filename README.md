@@ -31,7 +31,7 @@ The big button at the top suggests one thing at a time: answer a reply, recruit 
 
 Below it, the workflow shows where the player is: **Message 1** or **Message 2**, then **More Info**, then **Recruit**, then **Welcome**, which greets them in Free Company chat once they joined. Scripts on the same step are versions of one message. They take turns, so the scoreboard can show which gets more replies, and picking one uses it for the next message. Pick any message and press **Send** to send it to the selected players. Right-click a message to edit, send, compare or delete it, and drag it to change the order. **+ Step** adds a step. Messages outside the workflow and **Follow-up** are on the line below.
 
-After a message goes out, no step lights up until the player replies. If they say yes, **Recruit** lights up. If they want to hear more, the next step does. If they say anything else, the steps stay dark and a suggested reply opens below, to edit, send or skip.
+After a message goes out, the workflow stays with that player and points at the step that is up next, but waits for their reply before suggesting to send it. If they say yes, **Recruit** lights up. If they want to hear more, the next step does. If they say anything else, no step is suggested and a suggested reply opens below, to edit, send or skip.
 
 The suggestion is your best saved answer. The plugin compares words, allows for short forms and small typos, and does not use AI, so read it before you send it. If you send a different answer instead, similar messages get that one next time. Your edits are saved for the next person.
 

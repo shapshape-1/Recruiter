@@ -29,6 +29,7 @@ public sealed class MainWindow : Window
     private ProspectColumn sortColumn = ProspectColumn.Score;
     private bool sortDescending = true;
     private float shownProgress;
+    private Prospect? following;
     private bool hideInCompany;
     private bool homeWorldOnly;
     private (string Key, DateTime Utc) shownChat;
@@ -45,8 +46,10 @@ public sealed class MainWindow : Window
         this.joins = joins;
         this.nextUp = nextUp;
         this.workflow = workflow;
-        workflow.Sent += selection.Clear;
-        workflow.Skipped += selection.Clear;
+        workflow.Sent += players => Follow(players.Count == 1 ? players[0] : null);
+        workflow.Skipped += () => Follow(null);
+        workflow.MoveOn += () => Follow(null);
+        nextUp.Messaged += Follow;
         this.miniWindow = miniWindow;
         this.toolsWindow = toolsWindow;
         SizeConstraints = new WindowSizeConstraints
@@ -92,7 +95,9 @@ public sealed class MainWindow : Window
         nextUp.Focus = chosen?.Key;
         nextUp.Draw();
         ImGui.Separator();
-        workflow.Draw(chosen ?? (selection.Count == 0 ? nextUp.Player : null), visible.FindAll(p => selection.Contains(p.Key)));
+        // Stay with the player who was just messaged, so their next step shows, until someone needs an answer.
+        var shown = following != null && nextUp.Player is { } next && history.IsWaiting(next.Key) ? next : following ?? nextUp.Player;
+        workflow.Draw(chosen ?? (selection.Count == 0 ? shown : null), visible.FindAll(p => selection.Contains(p.Key)));
         ImGui.Separator();
 
         var chat = chosen == null ? null : history.Find(chosen.Key)?.Chat;
@@ -103,6 +108,12 @@ public sealed class MainWindow : Window
         if (chosen != null && chat != null)
             DrawChat(chosen, chat);
         DrawFooter();
+    }
+
+    private void Follow(Prospect? player)
+    {
+        following = player;
+        selection.Clear();
     }
 
     private bool IsNew(string key) => !history.WasContacted(key);

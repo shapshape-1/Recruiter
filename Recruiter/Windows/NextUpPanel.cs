@@ -47,6 +47,9 @@ public sealed class NextUpPanel(
         nextRefresh = DateTime.MinValue;
     }
 
+    /// <summary>Raised with the player who was just messaged or invited.</summary>
+    public event Action<Prospect>? Messaged;
+
     public void ClearPicks() => picked.Clear();
 
     private static float ButtonHeight => ImGui.GetFrameHeight() * 1.5f;
@@ -147,12 +150,16 @@ public sealed class NextUpPanel(
 
                 // Not sent, for example because the text is too long: the status line says why.
                 if (sender.IsSending)
+                {
                     picked.Clear();
+                    Messaged?.Invoke(current.Player);
+                }
                 else
                     ReadRequested?.Invoke(current.Player.Key);
                 break;
             case NextAction.Recruit:
                 inviter.Start(current.Player);
+                Messaged?.Invoke(current.Player);
                 break;
             case NextAction.DoNotContact:
                 history.SetDoNotContact(current.Player.Key, true, DateTime.UtcNow);

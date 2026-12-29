@@ -535,6 +535,9 @@ public class WorkflowTests
         Assert.Equal(1, Current());
         Opened("A A");
         Assert.Equal(Workflow.AwaitingReply, Current());
+
+        // One version of step 1 is enough: the other one is not next.
+        Assert.Equal(2, Workflow.UpNext(history.Find("A A@Odin"), scripts, options.Answers));
         Reply("tell me more");
         Assert.Equal(2, Current());
         Sent("More Info");
@@ -552,6 +555,7 @@ public class WorkflowTests
         Assert.Equal(Workflow.Recruit, Current());
         history.Record("A A@Odin", ContactStatus.Invited, "", Now);
         Assert.Equal(Workflow.Finished, Current());
+        Assert.Equal(Workflow.Welcome, Workflow.UpNext(history.Find("A A@Odin"), scripts, options.Answers));
         history.Record("B B@Odin", ContactStatus.Contacted, "", Now);
         Assert.Equal(2, Workflow.Next(history.Find("B B@Odin")!, scripts));
     }
