@@ -161,7 +161,7 @@ public sealed partial class MainWindow
         {
             ImGui.TextUnformatted("You have not contacted them yet.");
             if (history.IsBlockedAutomatically(player.Key))
-                ImGui.TextUnformatted("Marked do not contact by itself, because they were in a Free Company or are from another world. To undo it, right-click them and choose Allow contact again.");
+                ImGui.TextUnformatted("Marked do not contact by itself, because they were in a Free Company or are from another world. This goes away when a search finds them without a Free Company. To undo it now, right-click them and choose Allow contact again.");
             return;
         }
 

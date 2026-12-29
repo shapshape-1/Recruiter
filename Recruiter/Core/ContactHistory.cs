@@ -170,8 +170,9 @@ public sealed class ContactHistory
     /// <summary>
     /// Marks everyone who is in a Free Company or from another world as do not contact. Leaves out anyone who was
     /// contacted before, because they may be a member or in a conversation, and anyone the user allowed again.
+    /// Whoever can join now, such as someone who left their Free Company, is unmarked.
     /// </summary>
-    /// <returns>How many players were marked.</returns>
+    /// <returns>How many players were marked or unmarked.</returns>
     public int BlockUnavailable(IEnumerable<Prospect> players, string homeWorld)
     {
         // Not logged in, so everyone would seem to be from another world.
@@ -180,7 +181,10 @@ public sealed class ContactHistory
         var count = 0;
         foreach (var player in players)
         {
-            if ((player.CompanyTag.Length > 0 || player.World != homeWorld) && !records.ContainsKey(player.Key) && unavailable.TryAdd(player.Key, true))
+            var changed = player.CompanyTag.Length > 0 || player.World != homeWorld
+                ? !records.ContainsKey(player.Key) && unavailable.TryAdd(player.Key, true)
+                : IsBlockedAutomatically(player.Key) && unavailable.Remove(player.Key);
+            if (changed)
                 count++;
         }
 

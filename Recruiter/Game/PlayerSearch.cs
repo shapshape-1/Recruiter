@@ -108,7 +108,7 @@ public sealed unsafe class PlayerSearch
     /// <summary>Makes sure someone is in the database, also when no search ever found them.</summary>
     public void Keep(Prospect player) => Remember([player]);
 
-    /// <summary>Marks everyone in the database who cannot join as do not contact.</summary>
+    /// <summary>Marks everyone in the database who cannot join as do not contact, and unmarks whoever can again.</summary>
     public void BlockUnavailable()
     {
         if (!Plugin.PlayerState.IsLoaded)

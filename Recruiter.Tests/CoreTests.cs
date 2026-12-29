@@ -285,6 +285,13 @@ public class ReplyTests
         Assert.False(history.WasContacted("Taken A@Odin"));
         Assert.Equal((1, 0), (history.Totals().Contacted, history.Totals().DoNotContact));
 
+        // They left their Free Company, and later joined another one.
+        history.SetDoNotContact("Said No@Odin", true, Now);
+        Assert.Equal(1, history.BlockUnavailable([Prospect.FromKey("Taken A@Odin"), Prospect.FromKey("Said No@Odin")], "Odin"));
+        Assert.False(history.IsDoNotContact("Taken A@Odin"));
+        Assert.True(history.IsDoNotContact("Said No@Odin"));
+        Assert.Equal(1, history.BlockUnavailable(found, "Odin"));
+
         // Allowed by hand: new again, and the next search leaves them alone.
         history.SetDoNotContact("Taken A@Odin", false, Now);
         Assert.Equal(0, history.BlockUnavailable(found, "Odin"));
