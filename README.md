@@ -16,7 +16,7 @@ The GitHub repository must be public, or Dalamud cannot download from it.
 The **Next** line above the list always says what to do now. **How to use** opens the steps, what the colors and labels mean, what each right-click item does, and fixes for common problems. It opens by itself the first time. Hover over a right-click item to see what it does.
 
 1. Type `/recruit`, then press **Find players**. If nothing comes back, search in the game's Player Search window and the players show up in Recruiter by themselves.
-   It searches every zone. The game returns at most 200 players at a time, so on a busy world it repeats the search by level and job, which can take a few minutes.
+   It searches every zone at once, then each area in the game's Player Search list one by one, and adds anyone who is not on the list yet. The game returns at most 200 players at a time, so on a busy world it repeats the search by level and job. All of this takes around 5 minutes, longer on a busy world. You can send messages while it runs, but invites have to wait. **Stop search** ends it at any time and keeps everyone found so far. The result says how many players only showed up when checking each zone.
    A name left in the Player Search window is cleared first.
    Your list is saved, also when you close the game. **Refresh** adds new people to it and updates who is online, and removes nobody. **Find players** starts a new list, and asks first if you already have one. Your contact history is kept either way.
    Players the latest search did not find show when they were last seen and are listed below everyone who is around. They leave the list after 14 days.

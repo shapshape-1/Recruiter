@@ -27,7 +27,10 @@ public sealed class MessagePanel(
 
     private QuickAnswer? Goodbye => config.Answers.Find(a => a.Title == SpecialScripts.GoodbyeAnswer);
 
-    public bool IsBusy => search.IsRunning || sender.IsSending || inviter.IsRunning;
+    public bool IsBusy => search.IsRunning || IsSending;
+
+    /// <summary>Messages do not have to wait for a search. Invites do, because they use the game's search too.</summary>
+    public bool IsSending => sender.IsSending || inviter.IsRunning;
 
     /// <summary>Opens the editor for a script, or for one of the <see cref="SpecialScripts"/>.</summary>
     public void Edit(string id)
@@ -101,7 +104,7 @@ public sealed class MessagePanel(
         // Invited players and members are skipped in a group, but can still be messaged one by one.
         var to = players.FindAll(p => !history.IsDoNotContact(p.Key) && !(players.Count > 1 && history.IsSettled(p.Key) && id != SpecialScripts.HowToAccept) && !(script?.OnlyNew == true && history.WasContacted(p.Key))
             && (id != SpecialScripts.Goodbye || history.WasContacted(p.Key)));
-        var problem = IsBusy ? "wait until the current search or message is done"
+        var problem = IsSending ? "wait until the current message or invite is done"
             : TextOf(id).Trim().Length == 0 ? "this message is empty"
             : to.Count == 0 ? "already contacted, invited, recruited, or marked do not contact"
             : string.Empty;

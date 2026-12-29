@@ -207,7 +207,7 @@ public sealed class MainWindow : Window
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(Theme.Blue, $"{player.Name} joined your FC!");
         ImGui.SameLine();
-        using (ImRaii.Disabled(IsBusy))
+        using (ImRaii.Disabled(messages.IsSending))
         {
             if (ImGui.Button("Welcome in FC chat"))
                 Welcome(player);
@@ -781,7 +781,8 @@ public sealed class MainWindow : Window
 
     private void DrawInviteItems(Prospect player, ContactRecord? record)
     {
-        var problem = IsBusy ? "wait until the current search or message is done"
+        var problem = search.IsRunning ? "wait for the search, or press Stop search"
+            : IsBusy ? "wait until the current message or invite is done"
             : record?.DoNotContact == true ? "marked do not contact"
             : record?.Status == ContactStatus.Joined ? "already recruited"
             : player.IsTrial ? "free trial players cannot join"
@@ -798,7 +799,7 @@ public sealed class MainWindow : Window
 
         var invited = record?.Status is ContactStatus.Invited or ContactStatus.Joined;
         problem = !invited ? "not invited yet"
-            : IsBusy ? "wait until the current search or message is done"
+            : messages.IsSending ? "wait until the current message or invite is done"
             : record!.DoNotContact ? "marked do not contact"
             : config.WelcomeText.Trim().Length == 0 ? "the message is empty"
             : string.Empty;

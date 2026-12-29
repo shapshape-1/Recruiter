@@ -20,7 +20,7 @@ public static class Guide
 
     public static readonly string[] Steps =
     [
-        "Press Find players. It looks for new and returning players in every zone, which can take a few minutes. The best matches are on top. Your list is saved. Press Refresh later to add more people to it. Find players starts a new list.",
+        "Press Find players. It looks for new and returning players in every zone at once and then zone by zone, which takes around 5 minutes. The list fills while it runs, and Stop search keeps everyone found so far. The best matches are on top. Your list is saved. Press Refresh later to add more people to it. Find players starts a new list.",
         "Click a player. To pick several, Shift+click the last one, or Ctrl+click them one by one.",
         "Right-click any of them and choose an intro to send. It goes to everyone you picked who was not contacted before, one every 4 seconds.",
         "Wait for replies. Anyone who answers moves to the Talking tab, which lights up.",
@@ -67,7 +67,7 @@ public static class Guide
     {
         var send = intro.Length > 0 ? $"choose Send {intro}" : "choose a message to send";
         if (searching)
-            return "Searching every zone. This can take a few minutes.";
+            return "Searching every zone, then each one by itself. This takes around 5 minutes. Stop search keeps everyone found so far.";
         if (picked is { All: > 0, Fresh: 0 })
             return "Already contacted, or not able to join. Pick someone marked No who is not red.";
         if (picked.All == 1)

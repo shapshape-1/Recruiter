@@ -3,10 +3,16 @@ using System.Numerics;
 
 namespace Recruiter.Core;
 
+/// <summary>One area that the game's Player Search can look in. Some hold several zones, such as La Noscea.</summary>
+public sealed record SearchArea(string Name, ushort Place);
+
 public sealed record SearchStep(ProspectKind Kind, int MinLevel, int MaxLevel)
 {
     /// <summary>Which jobs to include, one bit each. All of them unless one level alone is too full.</summary>
     public ulong Jobs { get; init; } = ulong.MaxValue;
+
+    /// <summary>Where to look. Null means everywhere at once.</summary>
+    public SearchArea? Area { get; init; }
 
     /// <summary>Halves the level range, or the jobs once a single level is left. Null when neither is possible.</summary>
     public (SearchStep First, SearchStep Second)? Split()
@@ -30,7 +36,8 @@ public sealed record SearchStep(ProspectKind Kind, int MinLevel, int MaxLevel)
 
 /// <summary>
 /// Decides which searches to run. The game returns at most 200 players for one search, so a full one is
-/// repeated as two smaller ones until everything fits.
+/// repeated as two smaller ones until everything fits. Looks everywhere at once first, which includes places that
+/// belong to no area, and then in each area, for anyone the first searches left out.
 /// </summary>
 public sealed class SearchPlan
 {
@@ -39,15 +46,25 @@ public sealed class SearchPlan
     public const int MaxLevel = 100;
 
     /// <summary>Keeps a very busy world from searching forever.</summary>
-    public const int MaxSearches = 40;
+    public const int MaxSearches = 150;
 
     private readonly Stack<(SearchStep Step, double Share)> remaining = new();
     private int done;
+    private bool foundAnyone;
 
-    public SearchPlan()
+    public SearchPlan(IReadOnlyList<SearchArea>? areas = null)
     {
-        remaining.Push((new SearchStep(ProspectKind.Returner, 1, MaxLevel), 0.5));
-        remaining.Push((new SearchStep(ProspectKind.NewAdventurer, 1, MaxLevel), 0.5));
+        var share = 0.5 / ((areas?.Count ?? 0) + 1);
+        for (var i = (areas?.Count ?? 0) - 1; i >= 0; i--)
+            Add(areas![i]);
+        Add(null);
+
+        // The last one added is searched first.
+        void Add(SearchArea? area)
+        {
+            remaining.Push((new SearchStep(ProspectKind.Returner, 1, MaxLevel) { Area = area }, share));
+            remaining.Push((new SearchStep(ProspectKind.NewAdventurer, 1, MaxLevel) { Area = area }, share));
+        }
     }
 
     /// <summary>The search to run now, or null when finished.</summary>
@@ -91,6 +108,15 @@ public sealed class SearchPlan
         }
 
         Progress += share;
+
+        // When nobody came back from anywhere, the search is not working, and every area would only take longer.
+        foundAnyone |= returned > 0;
+        if (!foundAnyone && step.Area == null && (remaining.Count == 0 || remaining.Peek().Step.Area != null))
+        {
+            remaining.Clear();
+            Progress = 1;
+        }
+
         if (done >= MaxSearches && remaining.Count > 0)
             Incomplete = true;
     }

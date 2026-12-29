@@ -338,6 +338,51 @@ public class SearchPlanTests
     public void Waits_longer_after_a_full_page(int returned, bool expected) => Assert.Equal(expected, SearchPlan.MayHaveMore(returned));
 
     [Fact]
+    public void Looks_everywhere_first_and_then_in_each_area()
+    {
+        SearchArea[] areas = [new("La Noscea", 502), new("Thanalan", 505)];
+        var plan = new SearchPlan(areas);
+        var steps = new System.Collections.Generic.List<string>();
+        while (plan.Current is { } step)
+        {
+            steps.Add($"{step.Area?.Name} {step.Kind} {step.MinLevel}-{step.MaxLevel}");
+            plan.Complete(steps.Count == 3 ? SearchPlan.GameLimit : 5);
+        }
+
+        Assert.Equal(
+        [
+            " NewAdventurer 1-100", " Returner 1-100",
+            "La Noscea NewAdventurer 1-100", "La Noscea NewAdventurer 1-50", "La Noscea NewAdventurer 51-100", "La Noscea Returner 1-100",
+            "Thanalan NewAdventurer 1-100", "Thanalan Returner 1-100",
+        ], steps);
+        Assert.Equal(1, plan.Progress, 5);
+        Assert.False(plan.Incomplete);
+    }
+
+    [Fact]
+    public void Skips_the_areas_when_nobody_is_found_anywhere()
+    {
+        var plan = new SearchPlan([new("La Noscea", 500)]);
+        plan.Complete(0);
+        plan.Complete(0);
+        Assert.Null(plan.Current);
+    }
+
+    [Fact]
+    public void Waits_less_for_empty_searches_when_the_game_answers_fast()
+    {
+        var pace = new SearchPace();
+        Assert.Equal(SearchPace.Longest, pace.EmptyAfter);
+        pace.Answered(TimeSpan.FromSeconds(0.3));
+        Assert.Equal(SearchPace.Shortest, pace.EmptyAfter);
+        pace.Answered(TimeSpan.FromSeconds(1.5));
+        pace.Answered(TimeSpan.FromSeconds(0.3));
+        Assert.Equal(TimeSpan.FromSeconds(4.5), pace.EmptyAfter);
+        pace.Answered(TimeSpan.FromSeconds(4));
+        Assert.Equal(SearchPace.Longest, pace.EmptyAfter);
+    }
+
+    [Fact]
     public void Says_when_a_search_was_cut_off()
     {
         var plan = new SearchPlan();

@@ -23,9 +23,9 @@ public sealed unsafe class PlayerSearch
 
     // Ending after a full page could miss everyone on a page that is late, so those get longer.
     private static readonly TimeSpan FullPageTime = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan NoResultsTime = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan NoResultsTime = SearchPace.Longest;
     private static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan PauseBetweenSearches = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan PauseBetweenSearches = TimeSpan.FromSeconds(1.5);
 
     // After a search that was cut short, players not found again still count as online for this long.
     private static readonly TimeSpan StaleTime = TimeSpan.FromHours(1);
@@ -33,6 +33,7 @@ public sealed unsafe class PlayerSearch
     private readonly Dictionary<string, Prospect> found = [];
     private List<Prospect> previous = [];
     private SearchPlan? plan;
+    private SearchPace pace = new();
     private bool requested;
     private bool watching;
 
@@ -47,6 +48,9 @@ public sealed unsafe class PlayerSearch
     private List<Prospect> replaced = [];
     private bool refreshing;
     private int rawTotal;
+
+    // How many the searches of everywhere at once found, to tell what looking in each zone added.
+    private int foundEverywhere;
     private uint lastCount;
     private DateTime startAt;
     private DateTime requestedAt;
@@ -92,8 +96,9 @@ public sealed unsafe class PlayerSearch
         previous = refresh ? Results : [];
         found.Clear();
         ShowResults(DateTime.MinValue);
-        rawTotal = 0;
-        plan = new SearchPlan();
+        rawTotal = foundEverywhere = 0;
+        plan = new SearchPlan(Areas());
+        pace = new SearchPace();
         requested = false;
         startAt = DateTime.UtcNow.AddMilliseconds(500);
         Status = "Opening Player Search...";
@@ -106,6 +111,7 @@ public sealed unsafe class PlayerSearch
             return;
         plan = null;
         forgetting = false;
+        ForgetArea();
         if (Results.Count == 0)
             Results = replaced;
         Status = reason;
@@ -166,16 +172,20 @@ public sealed unsafe class PlayerSearch
         var count = proxy->EntryCount;
         if (count != lastCount)
         {
+            if (lastCount == 0)
+                pace.Answered(now - requestedAt);
             lastCount = count;
             lastGrowth = now;
         }
 
         var settleTime = SearchPlan.MayHaveMore((int)count) ? FullPageTime : SettleTime;
-        var done = count > 0 ? now - lastGrowth >= settleTime : now - requestedAt >= NoResultsTime;
+        var done = count > 0 ? now - lastGrowth >= settleTime : now - requestedAt >= pace.EmptyAfter;
         if (!done && now - requestedAt < SearchTimeout)
             return;
 
         Collect();
+        if (plan.Current?.Area == null)
+            foundEverywhere = found.Count;
         plan.Complete((int)count, !done);
         requested = false;
         startAt = now + PauseBetweenSearches;
@@ -185,6 +195,7 @@ public sealed unsafe class PlayerSearch
 
         var incomplete = plan.Incomplete;
         plan = null;
+        ForgetArea();
         Finish(incomplete);
         if (rawTotal == 0)
         {
@@ -194,6 +205,14 @@ public sealed unsafe class PlayerSearch
 
         if (incomplete)
             Status += " There may be more: some searches were full or cut off.";
+    }
+
+    /// <summary>Otherwise the game's next search, such as the one for an invite, might only look in the last area.</summary>
+    private static void ForgetArea()
+    {
+        var proxy = InfoProxySearch.Instance();
+        if (proxy != null)
+            proxy->LocationCount = 0;
     }
 
     private static bool HasName()
@@ -278,7 +297,14 @@ public sealed unsafe class PlayerSearch
         proxy->LevelMax = (ushort)step.MaxLevel;
         proxy->GrandCompanyMask = byte.MaxValue;
         proxy->LanguageMask = byte.MaxValue;
-        proxy->LocationCount = 0; // No location filter: every zone.
+        // No location filter means every zone.
+        proxy->LocationCount = 0;
+        if (step.Area is { } area)
+        {
+            proxy->LocationIDs[0] = area.Place;
+            proxy->LocationCount = 1;
+        }
+
         proxy->OnlineStatusMask = (ulong)(step.Kind == ProspectKind.NewAdventurer ? OnlineStatus.NewAdventurer : OnlineStatus.Returner);
 
         // The return value is only logged: whether players arrive is what decides the outcome.
@@ -289,8 +315,15 @@ public sealed unsafe class PlayerSearch
         requestedAt = lastGrowth = now;
         lastCount = 0;
         var who = step.Kind == ProspectKind.NewAdventurer ? "New Adventurers" : "Returners";
-        Status = $"Searching for {who}, level {step.MinLevel}-{step.MaxLevel}... {found.Count} found so far.";
+        Status = $"Searching {step.Area?.Name ?? "every zone"} for {who}, level {step.MinLevel}-{step.MaxLevel}... {found.Count} found so far.";
     }
+
+    /// <summary>Every area in the game's own Player Search list, one by one.</summary>
+    private static List<SearchArea> Areas() =>
+        Plugin.Data.GetExcelSheet<PlayerSearchSubLocation>()
+            .Where(row => row.PlaceName.RowId != 0)
+            .Select(row => new SearchArea(row.PlaceName.ValueNullable?.Name.ExtractText() ?? string.Empty, (ushort)row.PlaceName.RowId))
+            .ToList();
 
     private void Collect()
     {
@@ -353,6 +386,7 @@ public sealed unsafe class PlayerSearch
         var known = previous.Select(p => p.Key).ToHashSet();
         var added = found.Keys.Count(k => !known.Contains(k));
         var zones = found.Values.Select(p => p.Location).Where(l => l.Length > 0).Distinct().Count();
+        var extra = found.Count - foundEverywhere;
         Status = (found.Count, rawTotal) switch
         {
             (0, 0) when Results.Count > 0 => $"The game returned nothing, so the list of {Results.Count} players was not updated. Try again later.",
@@ -361,6 +395,9 @@ public sealed unsafe class PlayerSearch
             _ when refreshing => $"Added {added} new players. {Results.Count} on your list, {found.Count} online now in {zones} zones.",
             _ => $"Found {Results.Count} new or returning players in {zones} zones.",
         };
+        if (foundEverywhere > 0)
+            Status += extra > 0 ? $" {extra} of them only showed up when checking each zone." : " Checking each zone found nobody else.";
+        Plugin.Log.Information("Player search: {Everywhere} found everywhere at once, {Extra} more by zone", foundEverywhere, extra);
     }
 
     private static void OpenGameWindow()
