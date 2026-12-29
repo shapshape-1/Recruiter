@@ -368,12 +368,14 @@ public class WorkflowTests
         Opened("A A");
         history.RecordAttempt("A A@Odin", "More Info", 2);
         history.RecordReply("A A@Odin", "hmm", Now);
+        Assert.Equal("Answer: Anything else", Next(Player("A A"))!.Script!.Title);
+        history.RecordAttempt("A A@Odin", "Answer: Anything else");
         Assert.Equal(NextAction.Read, Next(Player("A A"))!.Action);
         history.Record("A A@Odin", ContactStatus.Invited, "", Now);
         history.RecordReply("A A@Odin", "yes got it", Now);
         Assert.Equal(NextAction.Read, Next(Player("A A"))!.Action);
         history.RecordReply("A A@Odin", "no notification here", Now);
-        Assert.Equal(NextAction.Read, Next(Player("A A"))!.Action);
+        Assert.Equal("Answer: How to accept", Next(Player("A A"))!.Script!.Title);
     }
 
     [Fact]
@@ -551,5 +553,130 @@ public class WorkflowTests
     {
         foreach (var script in DefaultScripts.Create())
             Assert.True(TellBuilder.TryBuild(script.Text, "Abcdefghijklmn Opqrs", "Zalera Longname", out _, out var error), error);
+    }
+
+    [Theory]
+    [InlineData("wut is an fc lol", "What is an FC?")]
+    [InlineData("i dont know what that is", "What is an FC?")]
+    [InlineData("do u guys have a hosue", "House")]
+    [InlineData("is there a dicsord", "Discord")]
+    [InlineData("does it cost anything?", "Cost and leaving")]
+    [InlineData("im still pretty new, only level 12", "I'm new")]
+    [InlineData("i mostly play solo", "Solo or shy")]
+    [InlineData("maybe later im in a dungeon", "Maybe later")]
+    [InlineData("im already in an fc sorry", "Already in an FC")]
+    [InlineData("are you a bot?", "Who are you?")]
+    [InlineData("ok how do i accept", "How to accept")]
+    [InlineData("how many people are in it", "Members")]
+    [InlineData("no thank you", "Polite goodbye")]
+    [InlineData("banana", null)]
+    public void Reads_what_a_message_is_about(string message, string? expected) =>
+        Assert.Equal(expected, QuickAnswer.Match(message, QuickAnswer.Defaults())?.Title);
+
+    [Fact]
+    public void Learns_from_the_answer_the_user_picks()
+    {
+        var answers = QuickAnswer.Defaults();
+        var house = answers.Find(a => a.Title == "House")!;
+        QuickAnswer.Learn("got a hot tub i can chill in?", house, answers);
+        Assert.Same(house, QuickAnswer.Match("is there a hot tub to chill in", answers));
+        Assert.Null(QuickAnswer.Match("purple elephants", answers));
+
+        var discord = answers.Find(a => a.Title == "Discord")!;
+        QuickAnswer.Learn("got a hot tub i can chill in?", discord, answers);
+        Assert.Same(discord, QuickAnswer.Match("is there a hot tub to chill in", answers));
+    }
+
+    [Theory]
+    [InlineData("i dont know what that is", ReplyTone.Unclear)]
+    [InlineData("not right now", ReplyTone.Unclear)]
+    [InlineData("ok maybe later", ReplyTone.Unclear)]
+    [InlineData("how do i join", ReplyTone.Question)]
+    [InlineData("i dont want to", ReplyTone.No)]
+    [InlineData("why not", ReplyTone.Yes)]
+    public void Tells_a_no_from_a_not_yet(string reply, ReplyTone tone) => Assert.Equal(tone, ReplyToneGuess.Guess(reply));
+
+    [Fact]
+    public void A_missed_invite_is_offered_again()
+    {
+        Opened("A A");
+        history.Record("A A@Odin", ContactStatus.Invited, "", Now);
+        history.RecordReply("A A@Odin", "oh i missed it", Now);
+        Assert.Equal(NextAction.Recruit, Next(Player("A A"))!.Action);
+    }
+
+    [Fact]
+    public void Upgrading_answers_keeps_written_text()
+    {
+        System.Collections.Generic.List<QuickAnswer> answers = [new() { Title = "House", Keywords = "house, pool", Text = "Yes, in Mist!" }];
+        QuickAnswer.Upgrade(answers);
+        QuickAnswer.Upgrade(answers);
+        Assert.Equal(QuickAnswer.Defaults().Count, answers.Count);
+        Assert.Equal("Yes, in Mist!", answers[0].Text);
+        Assert.StartsWith("house, pool, housing", answers[0].Keywords);
+    }
+
+    [Fact]
+    public void Default_answers_fit_in_one_tell()
+    {
+        foreach (var answer in QuickAnswer.Defaults().Where(a => a.Text.Length > 0))
+            Assert.True(TellBuilder.TryBuild(answer.Text, "Abcdefghijklmn Opqrs", "Zalera Longname", out _, out var error), error);
+    }
+
+    [Fact]
+    public void An_ai_draft_is_offered_until_something_newer_arrives()
+    {
+        Opened("A A");
+        history.RecordReply("A A@Odin", "hmm tell me about the house", Now);
+        var record = history.Find("A A@Odin")!;
+        (record.Draft, record.Meaning) = ("Come see it!", ReplyTone.Question);
+        Assert.Equal((SpecialScripts.AiReply, "Come see it!"), (Next(Player("A A"))!.Script!.Title, Next(Player("A A"))!.Script!.Text));
+
+        // The AI understands what the word lists do not.
+        record.Meaning = ReplyTone.Yes;
+        Assert.Equal(NextAction.Recruit, Next(Player("A A"))!.Action);
+
+        history.RecordReply("A A@Odin", "banana", Now);
+        Assert.Equal((string.Empty, (ReplyTone?)null), (record.Draft, record.Meaning));
+    }
+
+    [Fact]
+    public void The_ai_never_sees_player_names()
+    {
+        history.Record("Will Smithy@Odin", ContactStatus.Contacted, "", Now, "Message 1");
+        history.RecordSent("Will Smithy@Odin", "Hi Will! Will you join us, Will Smithy?", Now);
+        history.RecordReply("Will Smithy@Odin", "Smithy here, sure", Now);
+        var text = AiPrompt.Conversation("Will Smithy", history.Find("Will Smithy@Odin")!);
+        Assert.DoesNotContain("Will", text);
+        Assert.DoesNotContain("Smithy", text);
+        Assert.Contains("{first} here, sure", text);
+    }
+
+    [Fact]
+    public void Ai_drafts_become_one_line_that_fits_in_a_tell()
+    {
+        Assert.Equal("Hey {first}! Join us :)", AiPrompt.Clean("\"Hey {first}! \U0001F389\n\nJoin us :)\""));
+        var text = AiPrompt.Clean(string.Join(' ', Enumerable.Repeat("wonderful", 200)));
+        Assert.True(TellBuilder.TryBuild(text, "Abcdefghijklmn Opqrs", "Zalera Longname", out _, out var error), error);
+    }
+
+    [Fact]
+    public void Ai_instructions_hold_the_style_and_only_written_facts()
+    {
+        var text = AiPrompt.Instructions("Like a pirate", "We have a mansion", QuickAnswer.Defaults(), [("hi", "ahoy")]);
+        Assert.Contains("Like a pirate", text);
+        Assert.Contains("We have a mansion", text);
+        Assert.Contains("Recruiter: ahoy", text);
+        Assert.Contains("Write {first} where", text);
+        Assert.DoesNotContain("- Discord:", text);
+    }
+
+    [Fact]
+    public void Unanswered_faq_questions_are_left_out()
+    {
+        Assert.Equal(string.Empty, AiPrompt.Facts(AiPrompt.StarterFaq));
+        var faq = AiPrompt.StarterFaq.Replace("and what is in it?\nA:", "and what is in it?\nA: A mansion in Mist\nwith a hot tub") + "\n\nQ: Pets?\nYes, all of them";
+        Assert.Equal("Q: Do we have a house? Where is it, and what is in it?\nA: A mansion in Mist\nwith a hot tub\n\nQ: Pets?\nYes, all of them", AiPrompt.Facts(faq));
+        Assert.Equal("We love cats", AiPrompt.Facts("We love cats\n"));
     }
 }

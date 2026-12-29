@@ -24,6 +24,7 @@ public static class SpecialScripts
     public const string Recruit = "Recruit";
     public const string FollowUp = "Follow-up";
     public const string Welcome = "Welcome";
+    public const string AiReply = "AI reply";
 }
 
 public static class DefaultScripts

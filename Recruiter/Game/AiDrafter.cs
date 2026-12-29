@@ -1,0 +1,270 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Anthropic;
+using Anthropic.Exceptions;
+using Anthropic.Models.Messages;
+using Recruiter.Core;
+
+namespace Recruiter.Game;
+
+/// <summary>
+/// Drafts an answer to each new reply with Claude, using the user's own API key. It only fills in a draft:
+/// sending still takes a click. Off until a key is saved.
+/// </summary>
+public sealed class AiDrafter(Configuration config, ContactHistory history) : IDisposable
+{
+    private const string Model = "claude-haiku-5-5";
+
+    // US dollars for each token.
+    private const double InputPrice = 0.10 / 1_000_000;
+    private const double OutputPrice = 0.50 / 1_000_000;
+
+    // People often send a thought in several messages, so wait until they pause.
+    private static readonly TimeSpan Pause = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+
+    private static readonly Dictionary<string, JsonElement> Schema = new()
+    {
+        ["type"] = JsonSerializer.SerializeToElement("object"),
+        ["properties"] = JsonSerializer.SerializeToElement(new
+        {
+            meaning = new { type = "string", @enum = new[] { "yes", "no", "question", "other" } },
+            reply = new { type = "string" },
+        }),
+        ["required"] = JsonSerializer.SerializeToElement(new[] { "meaning", "reply" }),
+        ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
+    };
+
+    private readonly CancellationTokenSource stopping = new();
+    private readonly HashSet<string> tried = [];
+    private AnthropicClient? client;
+    private Task<Draft>? running;
+    private string runningKey = string.Empty;
+    private DateTime? runningReply;
+
+    private sealed record Draft(string Meaning, string Reply, long InputTokens, long OutputTokens);
+
+    public bool HasKey => config.AiKey.Length > 0;
+    public bool IsOn => HasKey && config.AiEnabled;
+    public string Status { get; private set; } = string.Empty;
+    public bool Failed { get; private set; }
+
+    public bool IsWriting(string key) => running != null && runningKey == key;
+
+    /// <summary>Saves a key, encrypted for this Windows user, and tries it out right away.</summary>
+    public void SetKey(string pasted)
+    {
+        var key = pasted.Trim();
+        if (!key.StartsWith("sk-ant-", StringComparison.Ordinal) || key.StartsWith("sk-ant-admin", StringComparison.Ordinal)
+            || key.Length > 300 || key.Any(char.IsWhiteSpace))
+        {
+            Fail("That does not look like an API key. It should start with sk-ant-api. Copy it again and press Paste my key.");
+            return;
+        }
+
+        try
+        {
+            config.AiKey = Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
+        }
+        catch (Exception e) when (e is CryptographicException or PlatformNotSupportedException)
+        {
+            Fail("This computer could not store the key safely, so it was not saved.");
+            return;
+        }
+
+        config.AiEnabled = true;
+        config.Save();
+        client = null;
+        tried.Clear();
+        Test();
+    }
+
+    public void RemoveKey()
+    {
+        config.AiKey = string.Empty;
+        config.Save();
+        client = null;
+        Failed = false;
+        Status = "Key removed.";
+    }
+
+    /// <summary>Drafts an answer to a made-up question, which shows that the key works.</summary>
+    public void Test()
+    {
+        if (running != null)
+            return;
+        var sample = new ContactRecord();
+        sample.Chat.Add(new ChatLine { FromThem = true, Text = "hi! what is your fc like?" });
+        Failed = false;
+        Status = "Trying it out...";
+        Begin(string.Empty, null, AiPrompt.Conversation("Sample Player", sample));
+    }
+
+    /// <summary>Throws the current draft away and writes another.</summary>
+    public void Redo(string key)
+    {
+        if (history.Find(key) is not { } record)
+            return;
+        record.Draft = string.Empty;
+        tried.Remove(IdOf(key, record));
+    }
+
+    public void Update()
+    {
+        if (running is { IsCompleted: true } finished)
+        {
+            running = null;
+            Finish(finished);
+        }
+
+        if (running != null || !IsOn || Failed)
+            return;
+
+        var now = DateTime.UtcNow;
+        foreach (var (key, record) in history.Waiting)
+        {
+            if (record.Draft.Length > 0 || record.DoNotContact || record.LastReplyUtc is not { } at
+                || now - at < Pause || now - at > MaxAge || !tried.Add(IdOf(key, record)))
+                continue;
+            Begin(key, at, AiPrompt.Conversation(key.Split('@')[0], record));
+            return;
+        }
+    }
+
+    public void Retry()
+    {
+        Failed = false;
+        Status = string.Empty;
+        tried.Clear();
+    }
+
+    public void Dispose()
+    {
+        stopping.Cancel();
+        stopping.Dispose();
+    }
+
+    private static string IdOf(string key, ContactRecord record) => $"{key} {record.LastReplyUtc?.Ticks}";
+
+    private void Begin(string key, DateTime? reply, string conversation)
+    {
+        if (Client() is not { } api)
+            return;
+        runningKey = key;
+        runningReply = reply;
+
+        // Built here on the game's own thread. The request itself touches nothing that the window can change.
+        var instructions = AiPrompt.Instructions(config.AiStyle, config.AiAbout, config.Answers,
+            config.AiExamples.Select(e => (e.Theirs, e.Yours)));
+        var token = stopping.Token;
+        running = Task.Run(() => Ask(api, instructions, conversation, token), token);
+    }
+
+    private static async Task<Draft> Ask(AnthropicClient api, string instructions, string conversation, CancellationToken token)
+    {
+        var response = await api.Messages.Create(new MessageCreateParams
+        {
+            Model = Model,
+            MaxTokens = 3000,
+            System = instructions,
+            OutputConfig = new OutputConfig { Effort = Effort.Low, Format = new JsonOutputFormat { Schema = Schema } },
+            Messages = [new UserMessageParam { Content = conversation }],
+        }, token).ConfigureAwait(false);
+
+        var usage = (response.Usage.InputTokens, response.Usage.OutputTokens);
+        if (response.StopReason != "end_turn")
+            return new Draft(string.Empty, string.Empty, usage.InputTokens, usage.OutputTokens);
+
+        var text = response.Content.Select(b => b.Value).OfType<TextBlock>().Last().Text;
+        using var json = JsonDocument.Parse(text);
+        return new Draft(json.RootElement.GetProperty("meaning").GetString() ?? string.Empty,
+            AiPrompt.Clean(json.RootElement.GetProperty("reply").GetString() ?? string.Empty), usage.InputTokens, usage.OutputTokens);
+    }
+
+    private void Finish(Task<Draft> task)
+    {
+        if (task.IsCanceled || task.Exception != null)
+        {
+            Fail(Explain(task.Exception?.GetBaseException()));
+            return;
+        }
+
+        var draft = task.Result;
+        config.AiSpent += (draft.InputTokens * InputPrice) + (draft.OutputTokens * OutputPrice);
+        config.Save();
+        if (runningKey.Length == 0)
+        {
+            Status = draft.Reply.Length > 0
+                ? $"It works! Example, if someone asks what your FC is like: {draft.Reply}"
+                : "The key works, but the AI did not write an example. Try again.";
+            return;
+        }
+
+        // Something newer came in, or it was answered: that draft no longer fits.
+        if (history.Find(runningKey) is not { Waiting: true } record || record.LastReplyUtc != runningReply)
+            return;
+        if (draft.Reply.Length == 0)
+        {
+            Status = "The AI did not write an answer to that one, so your saved answers are used.";
+            return;
+        }
+
+        Status = string.Empty;
+        record.Draft = record.OriginalDraft = draft.Reply;
+        record.Meaning = draft.Meaning switch
+        {
+            "yes" => ReplyTone.Yes,
+            "no" => ReplyTone.No,
+            "question" => ReplyTone.Question,
+            _ => ReplyTone.Unclear,
+        };
+        config.Save();
+    }
+
+    private AnthropicClient? Client()
+    {
+        if (client != null)
+            return client;
+        try
+        {
+            var key = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(config.AiKey), null, DataProtectionScope.CurrentUser));
+            return client = new AnthropicClient { ApiKey = key, Timeout = Timeout };
+        }
+        catch (Exception e) when (e is CryptographicException or FormatException or PlatformNotSupportedException)
+        {
+            Fail("The saved key cannot be read on this computer. Paste it again.");
+            return null;
+        }
+    }
+
+    private void Fail(string message)
+    {
+        Failed = true;
+        Status = message;
+    }
+
+    private static string Explain(Exception? error)
+    {
+        // The type only: the details could repeat what a player wrote.
+        Plugin.Log.Warning("AI draft failed: {Type}", error?.GetType().Name ?? "canceled");
+        return error switch
+        {
+            AnthropicUnauthorizedException => "The key was not accepted. Make a new one and paste it again.",
+            AnthropicForbiddenException => "This key is not allowed to do that. Make a new one and paste it again.",
+            AnthropicRateLimitException => "Too many requests, or your spending limit was reached. Wait a minute and press Try again.",
+            AnthropicBadRequestException or AnthropicApiException { StatusCode: global::System.Net.HttpStatusCode.PaymentRequired } =>
+                "The AI service refused the request. The usual reason is that the account has no credit left. Add some and press Try again.",
+            Anthropic5xxException => "The AI service is busy. Press Try again in a minute.",
+            AnthropicIOException or HttpRequestException or OperationCanceledException or null => "The AI service could not be reached. Check your internet and press Try again.",
+            _ => "The AI could not write an answer. Press Try again.",
+        };
+    }
+}

@@ -12,10 +12,12 @@ namespace Recruiter.Windows;
 
 /// <summary>Shows where a player is in the workflow and, below it, an editable answer to what they asked.</summary>
 public sealed class WorkflowPanel(
-    Configuration config, ContactHistory history, NextUpPanel nextUp, MessageSender sender, CompanyInviter inviter)
+    Configuration config, ContactHistory history, NextUpPanel nextUp, MessageSender sender, CompanyInviter inviter, AiDrafter ai)
 {
     private string answeringId = string.Empty;
     private QuickAnswer? answer;
+    private QuickAnswer? suggested;
+    private bool useSaved;
     private bool saveNeeded;
 
     /// <summary>Raised when the user wants to add a step to the workflow.</summary>
@@ -126,14 +128,36 @@ public sealed class WorkflowPanel(
         if (id != answeringId)
         {
             answeringId = id;
-            answer = QuickAnswer.Match(record.LastReply, config.Answers);
+            useSaved = false;
+            answer = suggested = QuickAnswer.Match(record.LastReply, config.Answers) ?? config.Answers.Find(a => a.Fallback);
         }
 
         if (answer != null && !config.Answers.Contains(answer))
             answer = null;
 
         ImGui.TextColored(Theme.Lavender, $"{player.Name} said: {record.LastReply}");
-        ImGui.TextUnformatted("Suggested answers");
+        if (record.Tone == ReplyTone.Yes && record.Status is not (ContactStatus.Invited or ContactStatus.Joined))
+            ImGui.TextColored(Theme.Green, "That sounds like a yes! Press Recruit, or answer them here.");
+        if (ai.IsWriting(player.Key))
+            ImGui.TextColored(Theme.Blue, "The AI is writing a reply...");
+        else if (ai is { IsOn: true, Failed: true })
+        {
+            ImGui.TextColored(Theme.Amber, ai.Status);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Try again"))
+                ai.Retry();
+        }
+
+        if (record.Draft.Length > 0 && !useSaved)
+        {
+            DrawDraft(player, record);
+            return;
+        }
+
+        if (record.Draft.Length > 0 && ImGui.SmallButton("Back to the AI reply"))
+            useSaved = false;
+
+        ImGui.TextUnformatted(suggested == null ? "Answers" : $"Best answer: {suggested.Title}. Pick another if it does not fit, and similar messages will get that one next time.");
         var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
         for (var i = 0; i < config.Answers.Count; i++)
         {
@@ -165,11 +189,43 @@ public sealed class WorkflowPanel(
             {
                 saveNeeded = true;
                 inviter.ClearStatus();
+                if (answer != suggested)
+                    QuickAnswer.Learn(record.LastReply, answer, config.Answers);
                 sender.Send([player], new MessageTemplate { Title = $"Answer: {answer.Title}", Text = answer.Text });
             }
         }
 
         ImGui.SameLine();
         ImGui.TextDisabled("Edits are saved for next time. {first} becomes their name.");
+    }
+
+    private void DrawDraft(Prospect player, ContactRecord record)
+    {
+        ImGui.TextUnformatted("AI reply. Change anything you like, then send it.");
+        var text = record.Draft;
+        if (ImGui.InputTextMultiline($"###draft{player.Key}{record.LastReplyUtc?.Ticks}", ref text, TellBuilder.MaxBytes,
+                new Vector2(-1, ImGui.GetTextLineHeight() * 4)))
+            record.Draft = text.Length > 0 ? text : " ";
+        saveNeeded |= ImGui.IsItemDeactivatedAfterEdit();
+
+        using (ImRaii.Disabled(nextUp.IsBusy || record.Draft.Trim().Length == 0 || record.DoNotContact))
+        using (ImRaii.PushColor(ImGuiCol.Button, Theme.Green with { W = 0.45f }))
+        {
+            if (ImGui.Button($"Send to {player.Name}###sendDraft"))
+            {
+                nextUp.RememberStyle(player);
+                inviter.ClearStatus();
+                sender.Send([player], new MessageTemplate { Title = SpecialScripts.AiReply, Text = record.Draft });
+            }
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("Write another"))
+            ai.Redo(player.Key);
+        ImGui.SameLine();
+        if (ImGui.Button("Use a saved answer"))
+            useSaved = true;
+        ImGui.SameLine();
+        ImGui.TextDisabled("{first} becomes their name.");
     }
 }

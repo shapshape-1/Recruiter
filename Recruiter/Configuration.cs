@@ -7,9 +7,16 @@ using Recruiter.Core;
 namespace Recruiter;
 
 [Serializable]
+public sealed class AiExample
+{
+    public string Theirs { get; set; } = string.Empty;
+    public string Yours { get; set; } = string.Empty;
+}
+
+[Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    private const int CurrentVersion = 3;
+    private const int CurrentVersion = 4;
 
     public int Version { get; set; } = CurrentVersion;
 
@@ -34,6 +41,19 @@ public sealed class Configuration : IPluginConfiguration
     public string WelcomeText { get; set; } =
         "Welcome to the Free Company, {first}! Say hi in chat by typing /fc and then your message. If you need help with anything, just ask. Happy to have you!";
 
+    /// <summary>The API key, encrypted for this Windows user. Empty keeps the AI off.</summary>
+    public string AiKey { get; set; } = string.Empty;
+
+    public bool AiEnabled { get; set; }
+    public string AiAbout { get; set; } = AiPrompt.StarterFaq;
+    public string AiStyle { get; set; } = AiPrompt.DefaultStyle;
+
+    /// <summary>Drafts the user rewrote, so later ones sound more like them.</summary>
+    public List<AiExample> AiExamples { get; set; } = [];
+
+    /// <summary>Estimated cost so far in US dollars.</summary>
+    public double AiSpent { get; set; }
+
     public bool ShowMini { get; set; }
     public Scoreboard Scoreboard { get; set; } = new();
     public Dictionary<string, ContactRecord> Contacts { get; set; } = [];
@@ -45,6 +65,7 @@ public sealed class Configuration : IPluginConfiguration
             return config;
         if (config.Version < 2)
             DefaultScripts.Upgrade(config.Messages);
+        QuickAnswer.Upgrade(config.Answers);
         new ContactHistory(config.Contacts, config.Scoreboard).UpgradeRecords(Workflow.Upgrade(config.Messages), config.Messages);
         config.Version = CurrentVersion;
         config.Save();

@@ -179,7 +179,7 @@ public sealed class MainWindow : Window
             ImGui.SameLine();
         }
 
-        if (ImGui.Button("Answers, scoreboard, sharing"))
+        if (ImGui.Button("AI, answers and more"))
             toolsWindow.Toggle();
         ImGui.SameLine();
         if (ImGui.Button("Mini window"))
@@ -312,7 +312,7 @@ public sealed class MainWindow : Window
 
         var reply = record.LastReply;
         var preview = reply.Length > ReplyPreviewLength ? $"{reply[..ReplyPreviewLength]}..." : reply;
-        var (hint, color) = ReplyToneGuess.Guess(reply) switch
+        var (hint, color) = record.Tone switch
         {
             ReplyTone.Yes => ("[Yes?] ", Theme.Green),
             ReplyTone.No => ("[No?] ", Theme.Red),

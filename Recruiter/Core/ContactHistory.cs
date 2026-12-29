@@ -46,6 +46,22 @@ public sealed class ContactRecord
     /// <summary>They replied and have not been answered yet.</summary>
     public bool Waiting { get; set; }
 
+    /// <summary>The AI's answer to the last reply, with the user's changes. Empty when there is none.</summary>
+    public string Draft { get; set; } = string.Empty;
+    public string OriginalDraft { get; set; } = string.Empty;
+
+    /// <summary>What the last reply means according to the AI. Null when only the word lists were used.</summary>
+    public ReplyTone? Meaning { get; set; }
+
+    [Newtonsoft.Json.JsonIgnore]
+    public ReplyTone Tone => Meaning ?? ReplyToneGuess.Guess(LastReply);
+
+    internal void ClearDraft()
+    {
+        Draft = OriginalDraft = string.Empty;
+        Meaning = null;
+    }
+
     /// <summary>Never message or invite this player.</summary>
     public bool DoNotContact { get; set; }
 
@@ -195,6 +211,8 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
         return added;
     }
 
+    public IEnumerable<KeyValuePair<string, ContactRecord>> Waiting => records.Where(r => r.Value.Waiting);
+
     public bool IsWaiting(string key) => records.TryGetValue(key, out var record) && record.Waiting;
 
     public IEnumerable<string> RepliedSince(DateTime utc) =>
@@ -204,6 +222,7 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
     {
         var record = records[key];
         AddLine(record, true, reply, utcNow);
+        record.ClearDraft();
         record.LastReply = reply.Trim();
         record.LastReplyUtc = utcNow;
         record.Waiting = true;
@@ -229,6 +248,7 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
     {
         AddLine(records[key], false, text, utcNow);
         records[key].Waiting = false;
+        records[key].ClearDraft();
     }
 
     private static void AddLine(ContactRecord record, bool fromThem, string text, DateTime utcNow)

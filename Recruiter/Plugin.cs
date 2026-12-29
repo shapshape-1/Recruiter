@@ -33,6 +33,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly JoinTracker joins;
     private readonly NextUpPanel nextUp;
     private readonly WorkflowPanel workflow;
+    private readonly AiDrafter ai;
     private readonly MainWindow mainWindow;
     private readonly MiniWindow miniWindow;
 
@@ -45,8 +46,9 @@ public sealed class Plugin : IDalamudPlugin
         inbox = new ReplyInbox(config, history);
         joins = new JoinTracker(config, history);
         nextUp = new NextUpPanel(config, history, search, sender, inviter);
-        workflow = new WorkflowPanel(config, history, nextUp, sender, inviter);
-        var toolsWindow = new ToolsWindow(config, history);
+        ai = new AiDrafter(config, history);
+        workflow = new WorkflowPanel(config, history, nextUp, sender, inviter, ai);
+        var toolsWindow = new ToolsWindow(config, history, ai);
         miniWindow = new MiniWindow(config, history, nextUp, sender, inviter, () => mainWindow!.IsOpen = true);
         mainWindow = new MainWindow(config, history, search, sender, inviter, joins, nextUp, workflow, miniWindow, toolsWindow);
         windows.AddWindow(mainWindow);
@@ -82,6 +84,7 @@ public sealed class Plugin : IDalamudPlugin
         Chat.ChatMessage -= inbox.OnChatMessage;
         Chat.ChatMessage -= sender.OnChatMessage;
         Framework.Update -= OnUpdate;
+        ai.Dispose();
         PluginInterface.UiBuilder.OpenMainUi -= mainWindow.Toggle;
         PluginInterface.UiBuilder.Draw -= windows.Draw;
         Commands.RemoveHandler(CommandName);
@@ -94,6 +97,7 @@ public sealed class Plugin : IDalamudPlugin
         inviter.Update();
         sender.Update();
         joins.Update();
+        ai.Update();
     }
 
     private void OnCommand(string command, string arguments)

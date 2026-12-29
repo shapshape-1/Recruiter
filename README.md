@@ -31,7 +31,11 @@ The big button at the top suggests one thing at a time: answer a reply, recruit 
 
 Below it, the workflow shows where the player is: **Message 1** or **Message 2**, then **More Info**, then **Recruit**. Scripts on the same step are versions of one message. They take turns, so the scoreboard can show which gets more replies, and clicking one uses it for the next message. **+ Step** adds a step. A player who says yes goes straight to **Recruit**.
 
-When a reply asks about something in your saved answers, that answer appears below the workflow. Edit it and send it. Your edits are saved for the next person. **Next Up** then carries on with the workflow.
+When someone replies, the plugin reads the message and puts the best saved answer below the workflow. It allows for short forms and small typos. If you send a different answer instead, similar messages get that one next time. It compares words and does not use AI, so read it before you send it. Edit it and send it. Your edits are saved for the next person. **Next Up** then carries on with the workflow.
+
+### AI replies (optional)
+
+Under **AI, answers and more**, the **AI replies** tab can write an answer to each reply, in a style you choose. It first reads the **FC FAQ** tab, where you write everything about your Free Company, and it only promises what is there and in your saved answers. You check it, change it if you like, and send it. It needs your own Anthropic API key, which you pay for, and it is off until you paste one. The key is saved encrypted on your computer. While it is on, your conversations with players who reply go to Anthropic without their names. Without a key, the word matching above is used.
 
 ### Also
 
@@ -39,7 +43,7 @@ When a reply asks about something in your saved answers, that answer appears bel
 - Right-click a player and choose **Do not contact**, and nothing here will message or invite them.
 - Invited players are marked as joined when the game announces it, or once you open your Free Company member list. Right-click to do it by hand.
 - **Mini window** (or `/recruit mini`) shows the reply count and the Next Up button.
-- **Answers, scoreboard, sharing** also lets officers swap lists of who was contacted, by copy and paste. Conversations are never included.
+- **AI, answers and more** also lets officers swap lists of who was contacted, by copy and paste. Conversations are never included.
 
 Open **Edit scripts** to change a script, rename its button, delete it, or add as many more as you want.
 

@@ -14,6 +14,7 @@ namespace Recruiter.Windows;
 public sealed class NextUpPanel(
     Configuration config, ContactHistory history, PlayerSearch search, MessageSender sender, CompanyInviter inviter)
 {
+    private const int MaxExamples = 8;
     private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(0.25);
 
     // Ignores a double click, or a click meant for a suggestion that has just been replaced.
@@ -115,6 +116,21 @@ public sealed class NextUpPanel(
                ?? NextUp.Decide(players, history, options, skipped, now);
     }
 
+    /// <summary>Keeps a draft the user rewrote as an example of how they like to sound. Call before sending.</summary>
+    public void RememberStyle(Prospect player)
+    {
+        if (history.Find(player.Key) is not { Draft.Length: > 0 } record || record.Draft.Trim() == record.OriginalDraft)
+            return;
+        config.AiExamples.Add(new AiExample
+        {
+            Theirs = AiPrompt.HideName(record.LastReply, player.Name),
+            Yours = AiPrompt.HideName(record.Draft.Trim(), player.Name),
+        });
+        if (config.AiExamples.Count > MaxExamples)
+            config.AiExamples.RemoveAt(0);
+        config.Save();
+    }
+
     private void Run(NextStep shown)
     {
         // Decide again, so an answer edited a moment ago goes out as it reads now.
@@ -125,7 +141,9 @@ public sealed class NextUpPanel(
         switch (current.Action)
         {
             case NextAction.Send:
-                sender.Send([current.Player], current.Script!);
+                if (current.Script!.Title == SpecialScripts.AiReply)
+                    RememberStyle(current.Player);
+                sender.Send([current.Player], current.Script);
 
                 // Not sent, for example because the text is too long: the status line says why.
                 if (sender.IsSending)

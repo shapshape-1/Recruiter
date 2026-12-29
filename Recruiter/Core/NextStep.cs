@@ -71,7 +71,7 @@ public static class NextUp
     private static NextStep Answer(Prospect player, ContactRecord record, NextStepOptions options)
     {
         var said = $"\"{record.LastReply}\"";
-        var tone = ReplyToneGuess.Guess(record.LastReply);
+        var tone = record.Tone;
         var open = record.Status is not (ContactStatus.Invited or ContactStatus.Joined);
 
         // They asked to be left alone, so whatever they say now is for the user to judge.
@@ -83,6 +83,13 @@ public static class NextUp
 
         if (tone == ReplyTone.Yes && open && CanJoin(player, options))
             return new NextStep(NextAction.Recruit, player, $"Recruit {player.Name}", said);
+
+        // The invite ran out or was missed: send another.
+        if (record.Status == ContactStatus.Invited && AsksAgain(record.LastReply) && CanJoin(player, options))
+            return new NextStep(NextAction.Recruit, player, $"Send {player.Name} a new invite", said);
+
+        if (record.Draft.Trim().Length > 0)
+            return Send(player, SpecialScripts.AiReply, record.Draft, said);
 
         // A question about a known topic is answered first, and then the workflow goes on. Without text the user
         // has to write that answer once, in the box that opens.
@@ -98,8 +105,16 @@ public static class NextUp
         if (open && Workflow.Pick(options.Scripts, next, options.Board, options.Picked) is { } script)
             return new NextStep(NextAction.Send, player, $"{script.Title}: {player.Name}", said, script);
 
+        // Past the last step, ask once whether they want the invite.
+        if (open && options.Answers.FirstOrDefault(a => a.Fallback && a.Text.Length > 0) is { } fallback
+            && !record.SentScripts.Contains($"Answer: {fallback.Title}"))
+            return Send(player, $"Answer: {fallback.Title}", fallback.Text, said);
+
         return new NextStep(NextAction.Read, player, $"Read {player.Name}'s reply", said);
     }
+
+    private static bool AsksAgain(string reply) => Words.HasAny(Words.Normalize(reply),
+        ["expired", "missed it", "missed the invite", "resend", "send again", "send it again", "send another", "another invite", "new invite", "invite again", "try again", "one more time"]);
 
     private static NextStep Send(Prospect player, string title, string text, string why) =>
         new(NextAction.Send, player, $"{title}: {player.Name}", why, new MessageTemplate { Title = title, Text = text });

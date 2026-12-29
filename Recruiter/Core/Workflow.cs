@@ -33,7 +33,7 @@ public static class Workflow
             return steps.Count > 0 ? steps[0] : Recruit;
 
         // Someone who said yes does not need the steps in between.
-        if (record.Waiting && ReplyToneGuess.Guess(record.LastReply) == ReplyTone.Yes)
+        if (record.Waiting && record.Tone == ReplyTone.Yes)
             return Recruit;
 
         // The first step says hello, which anyone who was contacted in some other way does not need either.

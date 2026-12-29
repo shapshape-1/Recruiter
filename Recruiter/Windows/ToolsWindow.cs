@@ -5,7 +5,9 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
+using Dalamud.Utility;
 using Recruiter.Core;
+using Recruiter.Game;
 
 namespace Recruiter.Windows;
 
@@ -14,22 +16,46 @@ public sealed class ToolsWindow : Window
 {
     private readonly Configuration config;
     private readonly ContactHistory history;
+    private readonly AiDrafter ai;
     private string shareStatus = string.Empty;
+    private bool saveNeeded;
+    private string faqText;
 
-    public ToolsWindow(Configuration config, ContactHistory history)
-        : base("Recruiter: answers, scoreboard and sharing###RecruiterTools")
+    public ToolsWindow(Configuration config, ContactHistory history, AiDrafter ai)
+        : base("Recruiter: AI, answers, scoreboard and sharing###RecruiterTools")
     {
         this.config = config;
         this.history = history;
+        this.ai = ai;
+        faqText = config.AiAbout;
         Size = new Vector2(560, 480);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
     public override void Draw()
     {
+        // After the edit was stored, on the next frame.
+        if (saveNeeded)
+        {
+            config.Save();
+            saveNeeded = false;
+        }
+
         using var tabs = ImRaii.TabBar("tools");
         if (!tabs)
             return;
+        using (var tab = ImRaii.TabItem("AI replies"))
+        {
+            if (tab)
+                DrawAi();
+        }
+
+        using (var tab = ImRaii.TabItem("FC FAQ"))
+        {
+            if (tab)
+                DrawFaq();
+        }
+
         using (var tab = ImRaii.TabItem("Answers"))
         {
             if (tab)
@@ -47,6 +73,80 @@ public sealed class ToolsWindow : Window
             if (tab)
                 DrawShare();
         }
+    }
+
+    private void DrawAi()
+    {
+        if (ai.HasKey)
+        {
+            var on = config.AiEnabled;
+            if (ImGui.Checkbox("Write a reply for me when someone answers", ref on))
+            {
+                config.AiEnabled = on;
+                config.Save();
+            }
+
+            ImGui.SameLine();
+            if (ImGui.Button("Try it"))
+                ai.Test();
+            ImGui.SameLine();
+            using (ImRaii.Disabled(!ImGui.GetIO().KeyCtrl))
+            {
+                if (ImGui.Button("Remove key"))
+                    ai.RemoveKey();
+            }
+
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("Hold Ctrl and click to remove the key.");
+        }
+        else
+        {
+            ImGui.TextWrapped("The AI reads each reply and writes an answer for you to check and send. Set it up once:");
+            if (ImGui.Button("1. Open the key page"))
+                Util.OpenLink("https://platform.claude.com/settings/keys");
+            ImGui.TextWrapped("Sign up, add a little credit under Billing (leave auto-reload off, so it can never spend more), then press Create Key and copy it.");
+            if (ImGui.Button("2. Paste my key"))
+                ai.SetKey(ImGui.GetClipboardText());
+            ImGui.TextWrapped("That's it. Never share the key with anyone: whoever has it can spend your credit.");
+        }
+
+        if (ai.Status.Length > 0)
+        {
+            using var color = ImRaii.PushColor(ImGuiCol.Text, ai.Failed ? Theme.Amber : Theme.Green);
+            ImGui.TextWrapped(ai.Status);
+        }
+
+        if (ai is { Failed: true, HasKey: true } && ImGui.Button("Try again"))
+            ai.Retry();
+
+        ImGui.Separator();
+        ImGui.TextUnformatted("How replies should sound");
+        config.AiStyle = EditBox("##style", config.AiStyle, 600, 3);
+        ImGui.TextDisabled($"Estimated cost so far: ${config.AiSpent:0.0000}");
+        ImGui.TextWrapped("While this is on, your conversations with players who reply are sent to Anthropic to write the answers. Their names are left out.");
+    }
+
+    private void DrawFaq()
+    {
+        ImGui.TextWrapped("Write everything about your Free Company here. The AI reads all of it before every reply, and it only promises what you wrote. Fill in the answers, skip what you like, and add your own questions or notes anywhere. Questions without an answer are ignored.");
+        if (!ai.HasKey)
+            ImGui.TextColored(Theme.Amber, "The AI is not set up yet. See the AI replies tab.");
+        ImGui.InputTextMultiline("##faq", ref faqText, 20000, new Vector2(-1, -ImGui.GetTextLineHeightWithSpacing() * 1.5f));
+        if (ImGui.IsItemDeactivatedAfterEdit())
+        {
+            config.AiAbout = faqText;
+            config.Save();
+        }
+
+        ImGui.TextDisabled("Saved automatically when you click outside the box.");
+    }
+
+    private string EditBox(string id, string text, int length, int lines)
+    {
+        ImGui.InputTextMultiline(id, ref text, length, new Vector2(-1, ImGui.GetTextLineHeight() * lines));
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            saveNeeded = true;
+        return text;
     }
 
     private void DrawAnswers()
