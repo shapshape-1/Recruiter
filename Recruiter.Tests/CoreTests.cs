@@ -385,6 +385,15 @@ public class WorkflowTests
     }
 
     [Fact]
+    public void The_scoreboard_shows_only_opening_messages()
+    {
+        board.CountSent("Message 1", 5);
+        board.CountSent("More Info", 5);
+        board.CountSent(SpecialScripts.Recruit, 5);
+        Assert.Equal([("Message 1", 1), ("Message 2", 0)], board.Openings(DefaultScripts.Create()).Select(o => (o.Title, o.Stats.Sent)));
+    }
+
+    [Fact]
     public void Shared_lists_add_players_and_never_undo_do_not_contact()
     {
         Opened("A A");

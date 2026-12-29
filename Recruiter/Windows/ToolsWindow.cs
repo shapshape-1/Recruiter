@@ -331,10 +331,10 @@ public sealed class ToolsWindow : Window
         {
             if (table)
             {
-                foreach (var header in new[] { "Script", "Sent", "Replies", "Reply rate", "Joined" })
+                foreach (var header in new[] { "Intro", "Sent", "Replies", "Reply rate", "Joined" })
                     ImGui.TableSetupColumn(header);
                 ImGui.TableHeadersRow();
-                foreach (var (script, stats) in board.Scripts.OrderByDescending(s => s.Value.Sent))
+                foreach (var (script, stats) in board.Openings(config.Messages))
                 {
                     var rate = stats.Sent == 0 ? "-" : $"{100 * stats.Replies / stats.Sent}%";
                     foreach (var cell in new[] { script, $"{stats.Sent}", $"{stats.Replies}", rate, $"{stats.Joins}" })
@@ -350,7 +350,7 @@ public sealed class ToolsWindow : Window
         ImGui.TextWrapped(board.BestHour() is { } hour
             ? $"Best hour so far: {DateTime.Today.AddHours(hour):t} to {DateTime.Today.AddHours(hour + 1):t}, with a {100 * board.RepliesByHour[hour] / board.SentByHour[hour]}% reply rate."
             : $"The best hour shows up once you have sent {Scoreboard.MinimumForBestHour} messages in the same hour of the day.");
-        ImGui.TextDisabled("A join counts for the first script that player got.");
+        ImGui.TextDisabled("A join counts for the first message that player got.");
     }
 
     private void DrawShare()
