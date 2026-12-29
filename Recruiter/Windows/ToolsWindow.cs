@@ -351,6 +351,9 @@ public sealed class ToolsWindow : Window
             ? $"Best hour so far: {DateTime.Today.AddHours(hour):t} to {DateTime.Today.AddHours(hour + 1):t}, with a {100 * board.RepliesByHour[hour] / board.SentByHour[hour]}% reply rate."
             : $"The best hour shows up once you have sent {Scoreboard.MinimumForBestHour} messages in the same hour of the day.");
         ImGui.TextDisabled("A join counts for the first message that player got.");
+        var (contacted, invited, recruited, no) = history.Totals();
+        ImGui.Spacing();
+        ImGui.TextWrapped($"Everyone so far: {contacted} contacted. Of those, {recruited} recruited, {invited} invited but not joined yet, and {no} marked do not contact.");
     }
 
     private void DrawShare()

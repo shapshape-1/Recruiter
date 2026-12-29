@@ -166,6 +166,7 @@ public sealed class MainWindow : Window
 
         // While talking, the conversation shows without selecting anyone.
         var reading = talking ? player : chosen;
+        DrawWelcome(now);
         DrawNext(visible, reading);
         var chat = reading == null ? null : history.Find(reading.Key)?.Chat;
         if (chat?.Count == 0)
@@ -189,11 +190,41 @@ public sealed class MainWindow : Window
             ? Guide.Players(config.Messages.Find(m => m.OnlyNew && m.Text.Trim().Length > 0)?.Title ?? string.Empty, search.IsRunning,
                 search.Results.Count, visible.Count(IsFresh), history.WaitingCount, (selectedPlayers.Count, selectedPlayers.Count(IsFresh)))
             : reading != null
-                ? Guide.Conversation(reading.Name, history.Find(reading.Key), history.NeedsWelcome(reading.Key, DateTime.UtcNow), IsFollowUp(reading))
+                ? Guide.Conversation(reading.Name, history.Find(reading.Key), IsFollowUp(reading))
                 : Guide.Talking(visible.Count, selectedPlayers.Count);
         ImGui.TextColored(Theme.Blue, "Next:");
         ImGui.SameLine();
         ImGui.TextWrapped(text);
+    }
+
+    /// <summary>New members are on neither tab, so their welcome waits here. Only shown when there is one.</summary>
+    private void DrawWelcome(DateTime now)
+    {
+        if (config.WelcomeText.Trim().Length == 0 || history.ToWelcome(now).FirstOrDefault() is not { } key)
+            return;
+        var player = Prospect.FromKey(key);
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(Theme.Blue, $"{player.Name} joined your FC!");
+        ImGui.SameLine();
+        using (ImRaii.Disabled(IsBusy))
+        {
+            if (ImGui.Button("Welcome in FC chat"))
+                Welcome(player);
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("Skip"))
+            Change([player], p => history.SkipWelcome(p.Key));
+    }
+
+    private void Welcome(Prospect player)
+    {
+        // Welcoming someone means they are in, even when the game's announcement was missed.
+        history.MarkJoined(player.Key, DateTime.UtcNow);
+        config.Save();
+        inviter.ClearStatus();
+        sender.Send([player], new MessageTemplate { Title = SpecialScripts.Welcome, Text = config.WelcomeText });
+        Follow(player);
     }
 
     /// <summary>Says what the menu item above does, also while it is greyed out.</summary>
@@ -280,8 +311,6 @@ public sealed class MainWindow : Window
             return ("Do not contact", Theme.Red);
         if (record?.Shared == true && record.Script.Length == 0 && record.Status == ContactStatus.Contacted)
             return ("Yes (other officer)", Theme.Red);
-        if (history.NeedsWelcome(player.Key, DateTime.UtcNow))
-            return ("Joined! Welcome them", Theme.Blue);
         if (history.IsFollowUpDue(player.Key, DateTime.UtcNow))
             return (talking ? "Follow up?" : "Yes, follow up?", Theme.Amber);
         if (talking && record is { Status: ContactStatus.Contacted })
@@ -556,21 +585,24 @@ public sealed class MainWindow : Window
         messages.DrawItems([player]);
         DrawEditMenu();
         ImGui.Separator();
-        if (record != null && (history.IsTalking(player.Key, DateTime.UtcNow) || IsFollowUp(player)) && Item("Done talking", Guide.DoneTalking))
-            Change([player], p => history.CloseTalk(p.Key));
-        if ((record == null || record.Status == ContactStatus.Unconfirmed) && Item("Mark as contacted", Guide.MarkContacted))
-            Change([player], MarkContacted);
-        if (record?.Waiting == true && Item("Mark reply as answered", Guide.MarkAnswered))
-            Change([player], p => history.MarkAnswered(p.Key));
 
-        // Also for members who still show up as someone to welcome, or who were marked do not contact.
-        if ((record is not { Status: ContactStatus.Joined, DoNotContact: false } || history.IsTalking(player.Key, DateTime.UtcNow))
-            && Item("Mark as recruited", Guide.MarkJoined))
-            Change([player], p => history.MarkRecruited(p.Key, DateTime.UtcNow));
-
+        // The two ways it can end. Also for members who wrote again or were marked do not contact.
         var blocked = record?.DoNotContact == true;
+        var isTalking = history.IsTalking(player.Key, DateTime.UtcNow);
+        if ((!history.IsRecruited(player.Key) || blocked || isTalking) && Item("Mark as recruited", Guide.MarkJoined))
+            Change([player], p => history.MarkRecruited(p.Key, DateTime.UtcNow));
         if (Item(blocked ? "Allow contact again" : "Do not contact", blocked ? Guide.AllowContact : Guide.DoNotContact))
             Change([player], p => history.SetDoNotContact(p.Key, !blocked, DateTime.UtcNow));
+
+        using var more = ImRaii.Menu("More");
+        if (!more)
+            return;
+        if ((isTalking || IsFollowUp(player)) && Item("Done talking", Guide.DoneTalking))
+            Change([player], p => history.CloseTalk(p.Key));
+        if (record?.Waiting == true && Item("Mark reply as answered", Guide.MarkAnswered))
+            Change([player], p => history.MarkAnswered(p.Key));
+        if ((record == null || record.Status == ContactStatus.Unconfirmed) && Item("Mark as contacted", Guide.MarkContacted))
+            Change([player], MarkContacted);
         if (record != null && !blocked && Item("Mark as not contacted", Guide.Forget))
             Change([player], p => history.Forget(p.Key));
     }
@@ -586,12 +618,6 @@ public sealed class MainWindow : Window
         DrawEditMenu();
         ImGui.Separator();
         var now = DateTime.UtcNow;
-        var open = players.FindAll(p => history.IsTalking(p.Key, now) || IsFollowUp(p));
-        if (open.Count > 0 && Item($"Done talking ({open.Count})", Guide.DoneTalking))
-            Change(open, p => history.CloseTalk(p.Key));
-        var fresh = players.FindAll(p => history.Find(p.Key) is null or { Status: ContactStatus.Unconfirmed });
-        if (fresh.Count > 0 && Item($"Mark as contacted ({fresh.Count})", Guide.MarkContacted))
-            Change(fresh, MarkContacted);
         var recruits = players.FindAll(p => !history.IsRecruited(p.Key) || history.IsDoNotContact(p.Key) || history.IsTalking(p.Key, now));
         if (recruits.Count > 0 && Item($"Mark as recruited ({recruits.Count})", Guide.MarkJoined))
             Change(recruits, p => history.MarkRecruited(p.Key, now));
@@ -601,10 +627,26 @@ public sealed class MainWindow : Window
         var blocked = players.FindAll(p => history.IsDoNotContact(p.Key));
         if (blocked.Count > 0 && Item($"Allow contact again ({blocked.Count})", Guide.AllowContact))
             Change(blocked, p => history.SetDoNotContact(p.Key, false, now));
+        using (var more = ImRaii.Menu("More"))
+        {
+            if (more)
+                DrawGroupMore(players, allowed, now);
+        }
+
+        ImGui.TextDisabled("Invites go out one at a time.");
+    }
+
+    private void DrawGroupMore(List<Prospect> players, List<Prospect> allowed, DateTime now)
+    {
+        var open = players.FindAll(p => history.IsTalking(p.Key, now) || IsFollowUp(p));
+        if (open.Count > 0 && Item($"Done talking ({open.Count})", Guide.DoneTalking))
+            Change(open, p => history.CloseTalk(p.Key));
+        var fresh = players.FindAll(p => history.Find(p.Key) is null or { Status: ContactStatus.Unconfirmed });
+        if (fresh.Count > 0 && Item($"Mark as contacted ({fresh.Count})", Guide.MarkContacted))
+            Change(fresh, MarkContacted);
         var known = allowed.FindAll(p => history.Find(p.Key) != null);
         if (known.Count > 0 && Item($"Mark as not contacted ({known.Count})", Guide.Forget))
             Change(known, p => history.Forget(p.Key));
-        ImGui.TextDisabled("Invites go out one at a time.");
     }
 
     private void Change(List<Prospect> players, Action<Prospect> action)
@@ -727,12 +769,7 @@ public sealed class MainWindow : Window
         var welcome = record?.SentScripts.Contains(SpecialScripts.Welcome) == true ? "Welcome in FC chat again" : "Welcome in FC chat";
         if (Item(problem.Length > 0 ? $"{welcome} ({problem})" : welcome, Guide.Welcome, problem.Length == 0))
         {
-            // Welcoming someone means they are in, even when the game's announcement was missed.
-            history.MarkJoined(player.Key, DateTime.UtcNow);
-            config.Save();
-            inviter.ClearStatus();
-            sender.Send([player], new MessageTemplate { Title = SpecialScripts.Welcome, Text = config.WelcomeText });
-            Follow(player);
+            Welcome(player);
         }
     }
 

@@ -129,7 +129,12 @@ public sealed class ContactHistory
         if (record.Status is not (ContactStatus.Invited or ContactStatus.Joined) || status == ContactStatus.Invited)
             record.Status = status;
         if (status == ContactStatus.Invited)
+        {
             record.Closed = false;
+            record.Waiting = false;
+            record.ClearDraft();
+        }
+
         if (script.Length == 0)
             return;
         if (record.FirstScript.Length == 0)
@@ -195,19 +200,38 @@ public sealed class ContactHistory
         if (!records.TryGetValue(key, out var record))
             records[key] = record = new ContactRecord { LastContactUtc = utcNow };
         MarkJoined(key, utcNow);
+        SkipWelcome(key);
         record.DoNotContact = false;
         record.Waiting = false;
         record.Closed = true;
     }
 
+    /// <summary>Counts as welcomed, so it is not asked again.</summary>
+    public void SkipWelcome(string key) => RecordAttempt(key, SpecialScripts.Welcome);
+
     public bool IsRecruited(string key) => records.TryGetValue(key, out var r) && r.Status == ContactStatus.Joined;
 
     public IEnumerable<string> Keys => records.Keys;
 
+    /// <summary>New members nobody said hello to yet, the first to join on top.</summary>
+    public IEnumerable<string> ToWelcome(DateTime utcNow) =>
+        records.Where(r => NeedsWelcome(r.Value, utcNow)).OrderBy(r => r.Value.JoinedUtc).Select(r => r.Key);
+
+    /// <summary>An invite went out or they are a member, so there is nothing left to offer.</summary>
+    public bool IsSettled(string key) => records.TryGetValue(key, out var r) && r.Status is (ContactStatus.Invited or ContactStatus.Joined);
+
+    /// <summary>How many players are at each point now. Other officers' contacts do not count.</summary>
+    public (int Contacted, int Invited, int Recruited, int DoNotContact) Totals()
+    {
+        var own = records.Values.Where(r => !r.Shared || r.Status is ContactStatus.Invited or ContactStatus.Joined).ToList();
+        int Count(ContactStatus status) => own.Count(r => r.Status == status && !r.DoNotContact);
+        return (own.Count, Count(ContactStatus.Invited), Count(ContactStatus.Joined), own.Count(r => r.DoNotContact));
+    }
+
     public bool NeedsWelcome(string key, DateTime utcNow) => records.TryGetValue(key, out var r) && NeedsWelcome(r, utcNow);
 
     private static bool NeedsWelcome(ContactRecord r, DateTime utcNow) =>
-        !r.Closed && WelcomePost.IsNeeded(r) && utcNow - r.JoinedUtc <= WelcomeUntil;
+        WelcomePost.IsNeeded(r) && utcNow - r.JoinedUtc <= WelcomeUntil;
 
     /// <summary>Fills in what version 2 did not save, so old contacts count and scripts are not repeated.</summary>
     public void UpgradeRecords(IReadOnlyDictionary<string, string> renamed, IReadOnlyList<MessageTemplate> scripts)
@@ -290,8 +314,8 @@ public sealed class ContactHistory
     public bool IsWaiting(string key) => records.TryGetValue(key, out var record) && record.Waiting;
 
     /// <summary>
-    /// They replied, were invited or joined, and something happened in the last week. Players who only got a
-    /// message are not there yet.
+    /// They replied and something happened in the last week. An invite ends it, and a new reply starts it again.
+    /// Players who only got a message are not there yet.
     /// </summary>
     public bool IsTalking(string key, DateTime utcNow) => records.TryGetValue(key, out var r) && IsTalking(r, utcNow);
 
@@ -301,11 +325,9 @@ public sealed class ContactHistory
     {
         if (r.Waiting)
             return true;
-        if (r.DoNotContact || r.Closed || (r.LastReplyUtc == null && r.Status is not (ContactStatus.Invited or ContactStatus.Joined)))
-            return false;
 
-        // Members are done once they were welcomed. A new tell from them brings them back.
-        if (r.Status == ContactStatus.Joined && !NeedsWelcome(r, utcNow))
+        // An invite ends the conversation. Only a new tell from them brings them back.
+        if (r.DoNotContact || r.Closed || r.LastReplyUtc == null || r.Status is ContactStatus.Invited or ContactStatus.Joined)
             return false;
         return utcNow - LastActivity(r) <= TalkingFor;
     }

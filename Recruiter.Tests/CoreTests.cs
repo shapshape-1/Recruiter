@@ -362,7 +362,7 @@ public class WorkflowTests
         Assert.False(history.MarkJoined("A A@Odin", Now));
         Assert.Equal(1, board.Scripts["Message 1"].Joins);
 
-        Assert.Single(ProspectList.Build([], _ => false, history, Now));
+        Assert.Empty(ProspectList.Build([], _ => false, history, Now));
         Assert.True(history.NeedsWelcome("A A@Odin", Now));
         history.RecordAttempt("A A@Odin", SpecialScripts.Welcome);
         Assert.False(history.NeedsWelcome("A A@Odin", Now));
@@ -805,7 +805,7 @@ public class TalkingTests
     private bool Talking(string key, int days = 0) => history.IsTalking(key, Now.AddDays(days));
 
     [Fact]
-    public void Starts_with_a_reply_or_an_invite_and_ends_by_itself()
+    public void Starts_with_a_reply_and_ends_by_itself()
     {
         foreach (var key in new[] { "A A@Odin", "B B@Odin", "C C@Odin" })
             history.Record(key, ContactStatus.Contacted, "hi", Now, "Short");
@@ -813,7 +813,7 @@ public class TalkingTests
 
         history.RecordReply("A A@Odin", "hi", Now);
         history.Record("B B@Odin", ContactStatus.Invited, "", Now);
-        Assert.Equal(["A A@Odin", "B B@Odin"], history.Talking(Now).Order());
+        Assert.Equal(["A A@Odin"], history.Talking(Now));
 
         // Someone who waits for an answer never disappears.
         Assert.True(Talking("A A@Odin", 30));
@@ -857,15 +857,34 @@ public class TalkingTests
     }
 
     [Fact]
-    public void An_invite_marks_them_and_keeps_them_in_the_conversations_until_they_join()
+    public void An_invite_ends_the_conversation_until_they_write_again()
     {
         history.Record("A A@Odin", ContactStatus.Invited, "", Now);
-        history.CloseTalk("A A@Odin");
-        Assert.True(history.MarkJoined("A A@Odin", Now));
-        Assert.True(Talking("A A@Odin"));
-        Assert.True(history.NeedsWelcome("A A@Odin", Now));
-        history.SetDoNotContact("A A@Odin", true, Now);
         Assert.False(Talking("A A@Odin"));
+        history.RecordReply("A A@Odin", "how do I accept?", Now);
+        Assert.True(Talking("A A@Odin"));
+        history.Record("A A@Odin", ContactStatus.Invited, "", Now);
+        Assert.False(Talking("A A@Odin"));
+        Assert.Equal(0, history.WaitingCount);
+
+        Assert.True(history.MarkJoined("A A@Odin", Now));
+        Assert.False(Talking("A A@Odin"));
+        Assert.Equal(["A A@Odin"], history.ToWelcome(Now));
+        history.SkipWelcome("A A@Odin");
+        Assert.Empty(history.ToWelcome(Now));
+    }
+
+    [Fact]
+    public void Totals_say_where_everyone_is_now()
+    {
+        history.Record("A A@Odin", ContactStatus.Contacted, "hi", Now);
+        history.Record("B B@Odin", ContactStatus.Invited, "", Now);
+        history.MarkRecruited("C C@Odin", Now);
+        history.SetDoNotContact("D D@Odin", true, Now);
+        history.Import([new SharedContact("E E@Odin", Now, false)], Now);
+        Assert.Equal((4, 1, 1, 1), history.Totals());
+        Assert.True(history.IsSettled("B B@Odin") && history.IsSettled("C C@Odin"));
+        Assert.False(history.IsSettled("A A@Odin") || history.IsSettled("X X@Odin"));
     }
 
     [Fact]
@@ -887,9 +906,9 @@ public class TalkingTests
         Assert.True(history.IsRecruited("B B@Odin"));
         history.Record("C C@Odin", ContactStatus.Invited, "", Now);
         history.MarkJoined("C C@Odin", Now);
-        Assert.True(Talking("C C@Odin"));
+        Assert.Equal(["C C@Odin"], history.ToWelcome(Now));
         history.RecordAttempt("C C@Odin", SpecialScripts.Welcome);
-        Assert.False(Talking("C C@Odin"));
+        Assert.Empty(history.ToWelcome(Now));
     }
 
     [Fact]
@@ -911,9 +930,6 @@ public class TalkingTests
         history.MarkJoined("A A@Odin", Now);
         string Shown(int days) => string.Join(",", ProspectList.Build(results, _ => true, history, Now.AddDays(days)).Select(p => p.Name));
 
-        Assert.Equal("A A,B B", Shown(0));
-        Assert.Equal("B B", Shown(8));
-        history.CloseTalk("A A@Odin");
         Assert.Equal("B B", Shown(0));
         history.RecordReply("A A@Odin", "where is the house?", Now);
         Assert.Equal("A A,B B", Shown(0));
@@ -1013,12 +1029,12 @@ public class GuideTests
         Assert.StartsWith(start, Guide.Players("Short Intro", searching, found, fresh, waiting, (picked, pickedFresh)));
 
     [Fact]
-    public void A_conversation_says_what_to_do_next_from_reply_to_welcome()
+    public void A_conversation_says_what_to_do_next()
     {
         const string key = "Cat Dee@Odin";
         var history = new ContactHistory([], new Scoreboard());
         string Next(bool followUp = false) =>
-            Guide.Conversation("Cat Dee", history.Find(key), history.NeedsWelcome(key, Now), followUp);
+            Guide.Conversation("Cat Dee", history.Find(key), followUp);
 
         history.Record(key, ContactStatus.Contacted, "hi", Now, "Short");
         Assert.StartsWith("Nothing to do", Next());
@@ -1029,11 +1045,6 @@ public class GuideTests
         Assert.Contains("Recommended response", Next());
         history.RecordReply(key, "yes please", Now);
         Assert.Contains("Invite to FC", Next());
-        history.Record(key, ContactStatus.Invited, "sent", Now, "Recruit");
-        history.MarkAnswered(key);
-        Assert.Contains("How to accept", Next());
-        Assert.True(history.MarkJoined(key, Now));
-        Assert.Contains("Welcome in FC chat", Next());
     }
 
     [Fact]
