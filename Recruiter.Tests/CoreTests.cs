@@ -369,6 +369,23 @@ public class SearchPlanTests
     }
 
     [Fact]
+    public void Remembers_the_latest_deep_searches()
+    {
+        var results = new System.Collections.Generic.List<DeepSearchResult>();
+        Assert.Equal("", DeepSearchResult.Describe(results));
+        for (var i = 1; i <= 7; i++)
+            DeepSearchResult.Add(results, new DeepSearchResult { Utc = new DateTime(2026, 1, i, 0, 0, 0, DateTimeKind.Utc), Found = 100, Missed = i });
+        Assert.Contains("7 deep searches so far. The quick search missed 28 people in total, or about 4 each time.", DeepSearchResult.Total(results));
+        var lines = DeepSearchResult.Describe(results).Split('\n');
+        Assert.Equal(6, lines.Length);
+        Assert.EndsWith(": 7 of 100", lines[1]);
+        for (var i = 0; i < DeepSearchResult.Keep; i++)
+            DeepSearchResult.Add(results, new DeepSearchResult());
+        Assert.Equal(DeepSearchResult.Keep, results.Count);
+        Assert.Contains("not been worth", DeepSearchResult.Total(results));
+    }
+
+    [Fact]
     public void Waits_less_for_empty_searches_when_the_game_answers_fast()
     {
         var pace = new SearchPace();

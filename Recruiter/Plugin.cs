@@ -26,7 +26,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     private readonly WindowSystem windows = new("Recruiter");
-    private readonly PlayerSearch search = new();
+    private readonly PlayerSearch search;
     private readonly MessageSender sender;
     private readonly CompanyInviter inviter;
     private readonly ReplyInbox inbox;
@@ -38,6 +38,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         var config = Configuration.Load();
         var history = new ContactHistory(config.Contacts, config.Scoreboard);
+        search = new PlayerSearch(config);
         sender = new MessageSender(config, history);
         inviter = new CompanyInviter(config, history, sender);
         inbox = new ReplyInbox(config, history);

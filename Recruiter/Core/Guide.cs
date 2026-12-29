@@ -5,8 +5,9 @@ namespace Recruiter.Core;
 /// <summary>The instructions: what to do now, and the texts of the guide window and the menu tooltips.</summary>
 public static class Guide
 {
-    public const string FindPlayers = "Starts a new list of new and returning players. It takes around 5 minutes.\n\nIf you already have a list, you are asked before it is replaced.";
+    public const string FindPlayers = "Starts a new list of new and returning players from every zone. It usually takes less than a minute.\n\nIf you already have a list, you are asked before it is replaced.";
     public const string Refresh = "Searches again and adds new people to the list you have. It also updates who is online. Nobody is removed.";
+    public const string DeepSearch = "Does a quick search, then checks every zone one by one and adds anyone the quick search missed. Nobody is removed.\n\nAt the end it tells you how many people the quick search missed. If that is often 0, you do not need this.\n\nIt takes around 5 minutes. You can message people while it runs, but invites have to wait. You need a list first, so press Find players before this.";
     public const string StopSearch = "Ends the search now. Everyone found so far stays on your list.";
     public const string FindByName = "Type part of a name. This looks through your list and everyone you ever contacted, even people the checkboxes hide.\n\nPress Clear to see your normal list again.";
     public const string HideContacted = "Hides people you already messaged, and people on a free trial, who cannot join a Free Company.";
@@ -31,7 +32,7 @@ public static class Guide
 
     public static readonly string[] Steps =
     [
-        "Press Find players. Recruiter looks for new and returning players in every zone. This takes around 5 minutes, and you can already message people while it runs.",
+        "Press Find players. Recruiter looks for new and returning players in every zone. This usually takes less than a minute.",
         "Click a player to select them. To select more, hold Ctrl and click each one, or hold Shift and click the last one to select everyone in between.",
         "Right-click anyone you selected and choose a message to send. It goes to everyone selected, one every 4 seconds. Your opening messages skip people you already contacted.",
         "Wait for replies. When someone answers, they move to the Talking tab and the tab lights up.",
@@ -39,7 +40,7 @@ public static class Guide
         "If they say yes, right-click them and choose Invite to FC. If they cannot find the invite, choose Send How to accept the invite.",
         "When they join, press Welcome in FC chat above the list. That person is done!",
         "If they say no, right-click them and choose Send Polite goodbye. After that, choose Do not contact.",
-        "Want more people later? Press Refresh to add them to your list. Find players starts a new list instead.",
+        "Want more people later? Press Refresh to add them to your list. Deep search takes around 5 minutes and checks every zone one by one, for anyone the quick search missed. Find players starts a new list instead.",
     ];
 
     public static readonly (string Name, string Text)[] Menu =
@@ -61,7 +62,7 @@ public static class Guide
 
     public static readonly (string Problem, string Fix)[] Problems =
     [
-        ("My list is empty or very short", "The checkboxes above the list hide people. Untick them one at a time to see who is hidden. They are ticked again each time you open the window. If nobody shows up at all, press Find players or Refresh."),
+        ("My list is empty or very short", "The checkboxes above the list hide people. Untick them one at a time to see who is hidden. They are ticked again each time you open the window. If you want more people, press Refresh or Deep search."),
         ("The checkboxes do nothing", "Look at the box that says Find someone by name. While there is text in it, the checkboxes are ignored. Press Clear."),
         ("Someone I messaged disappeared", "They are only hidden. Type their name in Find someone by name, or untick Hide contacted and free trial. If they reply, they show up on the Talking tab."),
         ("What does \"Seen 2h ago\" mean?", "The latest search did not find them, so they are probably offline. If no search finds them for 14 days, they leave your list."),
@@ -81,7 +82,7 @@ public static class Guide
     {
         var send = intro.Length > 0 ? $"choose Send {intro}" : "choose a message to send";
         if (searching)
-            return "Searching. This takes around 5 minutes. You can already message people while you wait.";
+            return "Searching. You can already message people while you wait.";
         if (picked is { All: > 0, Fresh: 0 })
             return "You already contacted them, or they cannot join. Pick someone with a green No instead.";
         if (picked.All == 1)
@@ -93,7 +94,7 @@ public static class Guide
         if (found == 0)
             return "Press Find players to start your list.";
         return fresh == 0
-            ? "Nobody new to message here. Press Refresh to look for more people, or untick a checkbox above the list."
+            ? "Nobody new to message here. Press Refresh or Deep search to look for more people, or untick a checkbox above the list."
             : $"Click a player to select them. Then right-click them and {send}.";
     }
 

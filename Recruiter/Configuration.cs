@@ -52,6 +52,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Estimated cost so far in US dollars.</summary>
     public double AiSpent { get; set; }
 
+    /// <summary>The latest few, oldest first.</summary>
+    public List<DeepSearchResult> DeepSearches { get; set; } = [];
+
     public Scoreboard Scoreboard { get; set; } = new();
     public Dictionary<string, ContactRecord> Contacts { get; set; } = [];
 

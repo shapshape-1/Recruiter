@@ -367,11 +367,20 @@ public sealed class MainWindow : Window
                 if (ImGui.Button("Refresh"))
                 {
                     SortByFit();
-                    search.Start(true);
+                    search.Start(SearchMode.Refresh);
                 }
-            }
 
-            Explain(Guide.Refresh);
+                Explain(Guide.Refresh);
+                ImGui.SameLine();
+                if (ImGui.Button("Deep search"))
+                {
+                    SortByFit();
+                    search.Start(SearchMode.Deep);
+                }
+
+                var results = DeepSearchResult.Describe(config.DeepSearches);
+                Explain(results.Length > 0 ? $"{Guide.DeepSearch}\n\n{results}" : Guide.DeepSearch);
+            }
         }
 
         DrawResetPopup();
@@ -391,7 +400,6 @@ public sealed class MainWindow : Window
         if (ImGui.Button("How to use"))
             guide.Toggle();
         Explain(Guide.HowToUse);
-        ImGui.SameLine();
         DrawSearchStatus();
 
     }
@@ -400,7 +408,7 @@ public sealed class MainWindow : Window
     {
         playerSelection.Clear();
         SortByFit();
-        search.Start(false);
+        search.Start(SearchMode.NewList);
     }
 
     /// <summary>Asks before a new list replaces the saved one.</summary>

@@ -12,6 +12,18 @@ using OnlineStatus = FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyCommonList
 
 namespace Recruiter.Game;
 
+public enum SearchMode
+{
+    /// <summary>One search of every zone, which replaces the list.</summary>
+    NewList,
+
+    /// <summary>The same search, added to the list.</summary>
+    Refresh,
+
+    /// <summary>The same search and then every area one by one, added to the list. Takes much longer.</summary>
+    Deep,
+}
+
 /// <summary>
 /// Runs the game's own Player Search in every zone for New Adventurers and Returners.
 /// <see cref="SearchPlan"/> splits it into smaller searches when there are too many players for one.
@@ -30,6 +42,7 @@ public sealed unsafe class PlayerSearch
     // After a search that was cut short, players not found again still count as online for this long.
     private static readonly TimeSpan StaleTime = TimeSpan.FromHours(1);
 
+    private readonly Configuration config;
     private readonly Dictionary<string, Prospect> found = [];
     private List<Prospect> previous = [];
     private SearchPlan? plan;
@@ -46,10 +59,10 @@ public sealed unsafe class PlayerSearch
 
     // The list before a new one was started, put back when the search finds nobody.
     private List<Prospect> replaced = [];
-    private bool refreshing;
+    private SearchMode mode;
     private int rawTotal;
 
-    // How many the searches of everywhere at once found, to tell what looking in each zone added.
+    // How many the searches of everywhere at once found, to tell how many of them the areas added.
     private int foundEverywhere;
     private uint lastCount;
     private DateTime startAt;
@@ -74,30 +87,30 @@ public sealed unsafe class PlayerSearch
     public string Status { get; private set; } = "Press Find players to search.";
     public List<Prospect> Results { get; private set; } = PlayerStore.Load();
 
-    public PlayerSearch()
+    public PlayerSearch(Configuration config)
     {
+        this.config = config;
         if (Results.Count > 0)
             Status = $"{Results.Count} players on your saved list. Press Refresh to add more.";
     }
 
-    /// <param name="refresh">Add to the current list, instead of starting a new one.</param>
-    public void Start(bool refresh)
+    public void Start(SearchMode searchMode)
     {
         if (IsRunning)
             return;
 
-        refreshing = refresh;
-        replaced = refresh ? [] : Results;
+        mode = searchMode;
+        replaced = mode == SearchMode.NewList ? Results : [];
         OpenGameWindow();
         watching = false;
         nameLeft |= HasName();
         forgetting = forgot = false;
 
-        previous = refresh ? Results : [];
+        previous = mode == SearchMode.NewList ? [] : Results;
         found.Clear();
         ShowResults(DateTime.MinValue);
         rawTotal = foundEverywhere = 0;
-        plan = new SearchPlan(Areas());
+        plan = new SearchPlan(mode == SearchMode.Deep ? Areas() : null);
         pace = new SearchPace();
         requested = false;
         startAt = DateTime.UtcNow.AddMilliseconds(500);
@@ -386,18 +399,26 @@ public sealed unsafe class PlayerSearch
         var known = previous.Select(p => p.Key).ToHashSet();
         var added = found.Keys.Count(k => !known.Contains(k));
         var zones = found.Values.Select(p => p.Location).Where(l => l.Length > 0).Distinct().Count();
-        var extra = found.Count - foundEverywhere;
+        var missed = found.Count - foundEverywhere;
+        if (mode == SearchMode.Deep && found.Count > 0)
+        {
+            DeepSearchResult.Add(config.DeepSearches, new DeepSearchResult { Utc = now, Found = found.Count, Missed = missed, Added = added });
+            config.Save();
+        }
+
         Status = (found.Count, rawTotal) switch
         {
             (0, 0) when Results.Count > 0 => $"The game did not answer, so your list of {Results.Count} players stays as it was. Try again in a minute.",
             (0, 0) => "Nobody was found. Try again, or press Search in the game's own Player Search window and they show up here.",
             (0, _) => $"No new or returning players are online right now. Try again later.",
-            _ when refreshing => $"Added {added} new players. {Results.Count} on your list, {found.Count} online now in {zones} zones.",
+            _ when mode == SearchMode.Deep => (missed == 0
+                ? $"Deep search found nobody extra: the quick search already found all {found.Count}."
+                : $"Deep search found {missed} extra: the quick search missed {missed} of {found.Count} people.")
+                + $" {added} new on your list, {Results.Count} in total.",
+            _ when mode == SearchMode.Refresh => $"Added {added} new players. {Results.Count} on your list, {found.Count} online now in {zones} zones.",
             _ => $"Found {Results.Count} new or returning players in {zones} zones.",
         };
-        if (foundEverywhere > 0)
-            Status += extra > 0 ? $" {extra} of them only showed up when checking each zone." : " Checking each zone found nobody else.";
-        Plugin.Log.Information("Player search: {Everywhere} found everywhere at once, {Extra} more by zone", foundEverywhere, extra);
+        Plugin.Log.Information("Player search ({Mode}): {Found} found, {Missed} only by area, {Added} new", mode, found.Count, missed, added);
     }
 
     private static void OpenGameWindow()

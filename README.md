@@ -17,9 +17,10 @@ Type `/recruit` to open Recruiter. Not sure what to do? The blue **Next** line a
 
 ### Find people
 
-1. Press **Find players**. Recruiter searches all zones at once, then each area one by one, and puts everyone in one list. This takes around 5 minutes, or longer on a busy world. **Stop search** ends it early and keeps everyone found so far.
+1. Press **Find players**. Recruiter searches all zones at once. This usually takes less than a minute, or longer on a busy world. **Stop search** ends it early and keeps everyone found so far.
 2. Later, press **Refresh** to add more people to the same list. Nobody is removed.
-3. To start over, press **Find players** again. It asks before it replaces your list.
+3. Press **Deep search** to check every zone one by one and add anyone the quick search missed. This takes around 5 minutes, and it ends by telling you how many people the quick search missed. Point at the button to see the last few results, or open **AI, answers and more** > **Scoreboard** for the totals. If they are often 0, you do not need it.
+4. To start over, press **Find players** again. It asks before it replaces your list.
 
 Your list is saved when you close the game. People who were not seen online for 14 days leave it. Starting a new list never deletes your conversations or who you contacted.
 

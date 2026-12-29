@@ -417,6 +417,39 @@ public sealed class ToolsWindow : Window
         var (contacted, invited, recruited, no) = history.Totals();
         ImGui.Spacing();
         ImGui.TextWrapped($"Everyone so far: {contacted} contacted. Of those, {recruited} recruited, {invited} invited but not joined yet, and {no} marked do not contact.");
+        ImGui.Spacing();
+        ImGui.Separator();
+        DrawDeepSearches();
+    }
+
+    private void DrawDeepSearches()
+    {
+        ImGui.TextColored(Theme.Blue, "Is Deep search worth it?");
+        ImGui.TextWrapped(DeepSearchResult.Total(config.DeepSearches));
+        if (config.DeepSearches.Count == 0)
+            return;
+        using (var table = ImRaii.Table("deepSearches", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInner))
+        {
+            if (table)
+            {
+                foreach (var header in new[] { "Deep search", "Found", "Quick search missed", "New on your list" })
+                    ImGui.TableSetupColumn(header);
+                ImGui.TableHeadersRow();
+                foreach (var result in DeepSearchResult.Latest(config.DeepSearches))
+                {
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted($"{result.Utc.ToLocalTime():g}");
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted($"{result.Found}");
+                    ImGui.TableNextColumn();
+                    ImGui.TextColored(result.Missed > 0 ? Theme.Green : Theme.Red, $"{result.Missed}");
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted($"{result.Added}");
+                }
+            }
+        }
+
+        ImGui.TextDisabled("Some of the missed people may have just logged in while the search was running.");
     }
 
     private void DrawShare()
