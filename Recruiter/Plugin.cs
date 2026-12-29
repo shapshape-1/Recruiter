@@ -35,7 +35,6 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WorkflowPanel workflow;
     private readonly AiDrafter ai;
     private readonly MainWindow mainWindow;
-    private readonly MiniWindow miniWindow;
 
     public Plugin()
     {
@@ -49,15 +48,13 @@ public sealed class Plugin : IDalamudPlugin
         ai = new AiDrafter(config, history);
         workflow = new WorkflowPanel(config, history, nextUp, sender, inviter, ai);
         var toolsWindow = new ToolsWindow(config, history, ai);
-        miniWindow = new MiniWindow(config, history, nextUp, sender, inviter, () => mainWindow!.IsOpen = true);
-        mainWindow = new MainWindow(config, history, search, sender, inviter, joins, nextUp, workflow, miniWindow, toolsWindow);
+        mainWindow = new MainWindow(config, history, search, sender, inviter, joins, nextUp, workflow, toolsWindow);
         windows.AddWindow(mainWindow);
-        windows.AddWindow(miniWindow);
         windows.AddWindow(toolsWindow);
 
         Commands.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open or close Recruiter. \"/recruit mini\" does the same for the small window.",
+            HelpMessage = "Open or close Recruiter.",
         });
 
         PluginInterface.UiBuilder.Draw += windows.Draw;
@@ -98,20 +95,14 @@ public sealed class Plugin : IDalamudPlugin
         ai.Update();
     }
 
-    private void OnCommand(string command, string arguments)
-    {
-        if (arguments.Trim().Equals("mini", StringComparison.OrdinalIgnoreCase))
-            miniWindow.Toggle();
-        else
-            mainWindow.Toggle();
-    }
+    private void OnCommand(string command, string arguments) => mainWindow.Toggle();
 
     private static void OnJoined(string name) =>
         Chat.Print($"{name} joined your Free Company! Type {CommandName} to welcome them.", "Recruiter");
 
     private void OnReply(string name)
     {
-        if (!mainWindow.IsOpen && !miniWindow.IsOpen)
+        if (!mainWindow.IsOpen)
             Chat.Print($"{name} replied. Type {CommandName} to answer.", "Recruiter");
     }
 

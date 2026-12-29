@@ -44,7 +44,6 @@ Under **AI, answers and more**, the **AI replies** tab can write an answer to ea
 - **Fit** scores each player from 0 to 100: no Free Company, your home world, online, new, and your language. Free trial players get 0, because they cannot join. They are shown in red at the bottom of the list, unless they are waiting for an answer. Hover over the number to see why someone got their score.
 - Right-click a player and choose **Do not contact**, and nothing here will message or invite them.
 - Invited players are marked as joined when the game announces it, or once you open your Free Company member list. Right-click to do it by hand.
-- **Mini window** (or `/recruit mini`) shows the reply count and the Next Up button.
 - **AI, answers and more** also lets officers swap lists of who was contacted, by copy and paste. Conversations are never included.
 
 **Hide players already in a Free Company** and **My home world only** are switched on every time the window opens.

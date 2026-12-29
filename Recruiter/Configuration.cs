@@ -47,7 +47,6 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Estimated cost so far in US dollars.</summary>
     public double AiSpent { get; set; }
 
-    public bool ShowMini { get; set; }
     public Scoreboard Scoreboard { get; set; } = new();
     public Dictionary<string, ContactRecord> Contacts { get; set; } = [];
 

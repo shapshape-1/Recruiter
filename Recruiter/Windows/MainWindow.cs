@@ -23,7 +23,6 @@ public sealed class MainWindow : Window
     private readonly JoinTracker joins;
     private readonly NextUpPanel nextUp;
     private readonly WorkflowPanel workflow;
-    private readonly MiniWindow miniWindow;
     private readonly ToolsWindow toolsWindow;
     private readonly Selection selection = new();
     private ProspectColumn sortColumn = ProspectColumn.Score;
@@ -35,7 +34,7 @@ public sealed class MainWindow : Window
     private (string Key, DateTime Utc) shownChat;
 
     public MainWindow(Configuration config, ContactHistory history, PlayerSearch search, MessageSender sender,
-        CompanyInviter inviter, JoinTracker joins, NextUpPanel nextUp, WorkflowPanel workflow, MiniWindow miniWindow, ToolsWindow toolsWindow)
+        CompanyInviter inviter, JoinTracker joins, NextUpPanel nextUp, WorkflowPanel workflow, ToolsWindow toolsWindow)
         : base("Recruiter###RecruiterMain")
     {
         this.config = config;
@@ -50,7 +49,6 @@ public sealed class MainWindow : Window
         workflow.Skipped += () => Follow(null);
         workflow.MoveOn += () => Follow(null);
         nextUp.Messaged += Follow;
-        this.miniWindow = miniWindow;
         this.toolsWindow = toolsWindow;
         SizeConstraints = new WindowSizeConstraints
         {
@@ -190,9 +188,6 @@ public sealed class MainWindow : Window
 
         if (ImGui.Button("AI, answers and more"))
             toolsWindow.Toggle();
-        ImGui.SameLine();
-        if (ImGui.Button("Mini window"))
-            miniWindow.Toggle();
         ImGui.SameLine();
         DrawSearchStatus();
 
