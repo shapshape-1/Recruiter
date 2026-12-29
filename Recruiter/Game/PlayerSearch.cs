@@ -24,6 +24,9 @@ public sealed unsafe class PlayerSearch
     private static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PauseBetweenSearches = TimeSpan.FromSeconds(3);
 
+    // After a search that was cut short, players not found again still count as online for this long.
+    private static readonly TimeSpan StaleTime = TimeSpan.FromHours(1);
+
     private readonly Dictionary<string, Prospect> found = [];
     private List<Prospect> previous = [];
     private SearchPlan? plan;
@@ -36,6 +39,10 @@ public sealed unsafe class PlayerSearch
 
     // Once for each search, so a box that will not empty can never hold it up.
     private bool forgot;
+
+    // The list before a new one was started, put back when the search finds nobody.
+    private List<Prospect> replaced = [];
+    private bool refreshing;
     private int rawTotal;
     private uint lastCount;
     private DateTime startAt;
@@ -58,25 +65,30 @@ public sealed unsafe class PlayerSearch
     }
 
     public string Status { get; private set; } = "Press Find players to search.";
-    public List<Prospect> Results { get; private set; } = [];
+    public List<Prospect> Results { get; private set; } = PlayerStore.Load();
 
-    /// <param name="refresh">Keep the current list on screen, update it, and drop players who went offline.</param>
+    public PlayerSearch()
+    {
+        if (Results.Count > 0)
+            Status = $"{Results.Count} players on your saved list. Press Refresh to add more.";
+    }
+
+    /// <param name="refresh">Add to the current list, instead of starting a new one.</param>
     public void Start(bool refresh)
     {
         if (IsRunning)
             return;
 
+        refreshing = refresh;
+        replaced = refresh ? [] : Results;
         OpenGameWindow();
         watching = false;
         nameLeft |= HasName();
         forgetting = forgot = false;
 
-        // Players already in the game's window stay listed unless a working search shows that they are gone.
+        previous = refresh ? Results : [];
         found.Clear();
-        Collect();
-        previous = ProspectList.Merge(refresh ? Results : [], found, true);
-        found.Clear();
-        ShowResults(true);
+        ShowResults(DateTime.MinValue);
         rawTotal = 0;
         plan = new SearchPlan();
         requested = false;
@@ -91,7 +103,10 @@ public sealed unsafe class PlayerSearch
             return;
         plan = null;
         forgetting = false;
+        if (Results.Count == 0)
+            Results = replaced;
         Status = reason;
+        PlayerStore.Save(Results);
     }
 
     /// <summary>After an empty search, takes over whatever the user finds in the game's own window.</summary>
@@ -160,7 +175,7 @@ public sealed unsafe class PlayerSearch
         plan.Complete((int)count);
         requested = false;
         startAt = now + PauseBetweenSearches;
-        ShowResults(true);
+        ShowResults(DateTime.MinValue);
         if (plan.Current != null)
             return;
 
@@ -313,25 +328,33 @@ public sealed unsafe class PlayerSearch
                 : PlayerActivity.Online)
             {
                 IsTrial = entry.State.HasFlag(OnlineStatus.TrialAdventurer),
+                LastSeenUtc = DateTime.UtcNow,
                 SharesLanguage = ((int)entry.Languages & (1 << (int)Plugin.ClientState.ClientLanguage)) != 0,
             };
             found[prospect.Key] = prospect;
         }
     }
 
-    private void ShowResults(bool keepMissing) => Results = ProspectList.Merge(previous, found, keepMissing);
+    private void ShowResults(DateTime offlineBefore) => Results = ProspectList.Merge(previous, found, offlineBefore);
 
     private void Finish(bool incomplete)
     {
         // A search that returned nobody has failed, and a cut-off one proves nothing about who is offline.
-        ShowResults(incomplete || rawTotal == 0);
-        var zones = Results.Select(p => p.Location).Where(l => l.Length > 0).Distinct().Count();
+        var now = DateTime.UtcNow;
+        ShowResults(incomplete || rawTotal == 0 ? now - StaleTime : now);
+        Results = SavedPlayers.DropOld(Results, now);
+        if (Results.Count == 0 && rawTotal == 0)
+            Results = replaced;
+        PlayerStore.Save(Results);
+        var known = previous.Select(p => p.Key).ToHashSet();
+        var added = found.Keys.Count(k => !known.Contains(k));
         Status = (found.Count, rawTotal) switch
         {
-            (0, 0) when Results.Count > 0 => $"The game returned nothing, so the list of {Results.Count} players was not updated. Try Refresh again.",
+            (0, 0) when Results.Count > 0 => $"The game returned nothing, so the list of {Results.Count} players was not updated. Try again later.",
             (0, 0) => "No players came back. Try again, or search in the game's Player Search window and they show up here.",
             (0, _) => $"The search returned {rawTotal} players, but none are New Adventurers or Returners.",
-            _ => $"Found {Results.Count} new or returning players in {zones} zones.",
+            _ when refreshing => $"Added {added} new players. {Results.Count} on your list, {found.Count} online now.",
+            _ => $"Found {Results.Count} new or returning players.",
         };
     }
 

@@ -20,7 +20,7 @@ public static class Guide
 
     public static readonly string[] Steps =
     [
-        "Press Find players. It looks for new and returning players in every zone, which can take a few minutes. The best matches are on top.",
+        "Press Find players. It looks for new and returning players in every zone, which can take a few minutes. The best matches are on top. Your list is saved. Press Refresh later to add more people to it. Find players starts a new list.",
         "Click a player. To pick several, Shift+click the last one, or Ctrl+click them one by one.",
         "Right-click any of them and choose an intro to send. It goes to everyone you picked who was not contacted before, one every 4 seconds.",
         "Wait for replies. Anyone who answers moves to the Talking tab, which lights up.",
@@ -51,6 +51,7 @@ public static class Guide
     [
         ("The list is empty", "Uncheck a filter above the list, or press Refresh. People you already contacted are hidden until you uncheck Hide contacted and free trial."),
         ("Someone I messaged disappeared", "They are only hidden. Type their name in Find someone by name on the Players tab. They also show up on Talking when they reply, or as Follow up? after a day if they are online when you search."),
+        ("What does Seen 2h ago mean?", "The latest search did not find them, so they are probably offline. They stay on your list for 14 days after they were last seen."),
         ("It says Unconfirmed", "The game did not show your message going out. They may be offline, busy or in a duty. To try again, right-click them, choose More and then Mark as not contacted, then send it."),
         ("Invite to FC did not work", "Invite them by hand within 3 minutes. Recruiter still marks them and sends the instructions. They must be online and from your home world, and your rank must be allowed to invite."),
         ("Suggested answers are off", "Fill in FC FAQ under AI, answers and more. The AI only knows what you write there. Try it on the AI replies tab lets you practice and correct it."),
@@ -59,7 +60,7 @@ public static class Guide
 
     /// <summary>What to do now on the Players tab.</summary>
     /// <param name="intro">The name of the first opening message, or empty when there is none.</param>
-    /// <param name="found">Players in the latest search.</param>
+    /// <param name="found">Players on the list.</param>
     /// <param name="fresh">Shown players who can join and were not contacted.</param>
     /// <param name="picked">Selected players, and how many of those are fresh.</param>
     public static string Players(string intro, bool searching, int found, int fresh, int waiting, (int All, int Fresh) picked)
@@ -84,8 +85,8 @@ public static class Guide
 
     /// <summary>For the box that finds someone by name.</summary>
     public static string Finding(string name, int shown) => shown == 0
-        ? $"Nobody named \"{name.Trim()}\" in your latest search or among the people you contacted."
-        : "These are from your latest search and everyone you contacted, whatever the filters hide. Right-click a name for options.";
+        ? $"Nobody named \"{name.Trim()}\" on your list or among the people you contacted."
+        : "These are from your list and everyone you contacted, whatever the filters hide. Right-click a name for options.";
 
     /// <summary>What to do now for one conversation.</summary>
     public static string Conversation(string name, ContactRecord? record, bool needsWelcome, bool followUp) => record switch

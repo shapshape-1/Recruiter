@@ -14,6 +14,7 @@ namespace Recruiter.Windows;
 public sealed class MainWindow : Window
 {
     private const int ReplyPreviewLength = 45;
+    private const string ResetPopup = "Reset your list?###resetList";
 
     private readonly Configuration config;
     private readonly ContactHistory history;
@@ -350,9 +351,10 @@ public sealed class MainWindow : Window
         {
             if (ImGui.Button("Find players", ImGuiHelpers.ScaledVector2(120, 0)))
             {
-                selection.Clear();
-                SortByFit();
-                search.Start(false);
+                if (search.Results.Count == 0)
+                    StartNewList();
+                else
+                    ImGui.OpenPopup(ResetPopup);
             }
 
             ImGui.SameLine();
@@ -366,14 +368,15 @@ public sealed class MainWindow : Window
             }
 
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("Search again, update who is online or AFK, and remove players who logged off.\nYour selection stays.");
+                ImGui.SetTooltip("Adds new people to your list and updates who is online or AFK. Nobody is removed.\nYour selection stays.");
         }
 
+        DrawResetPopup();
         ImGui.SameLine();
         if (search.IsRunning)
         {
             if (ImGui.Button("Stop search"))
-                search.Cancel($"Search stopped. Showing the {search.Results.Count} players found so far.");
+                search.Cancel($"Search stopped. {search.Results.Count} players on your list.");
             ImGui.SameLine();
         }
 
@@ -387,6 +390,36 @@ public sealed class MainWindow : Window
 
     }
 
+    private void StartNewList()
+    {
+        playerSelection.Clear();
+        SortByFit();
+        search.Start(false);
+    }
+
+    /// <summary>Asks before a new list replaces the saved one.</summary>
+    private void DrawResetPopup()
+    {
+        using var popup = ImRaii.PopupModal(ResetPopup, ImGuiWindowFlags.AlwaysAutoResize);
+        if (!popup)
+            return;
+        ImGui.TextUnformatted($"This replaces the {search.Results.Count} players on your list with a new search.\n"
+            + "Your messages and who you contacted are kept.\n\nTo add people without losing the list, use Refresh.");
+        ImGui.Spacing();
+        using (ImRaii.Disabled(IsBusy))
+        {
+            if (ImGui.Button("Reset list"))
+            {
+                StartNewList();
+                ImGui.CloseCurrentPopup();
+            }
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel"))
+            ImGui.CloseCurrentPopup();
+    }
+
     private void DrawFilters()
     {
         if (talking)
@@ -398,7 +431,7 @@ public sealed class MainWindow : Window
         ImGui.SetNextItemWidth(260 * ImGuiHelpers.GlobalScale);
         ImGui.InputTextWithHint("##find", "Find someone by name", ref find, 40);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Looks through your latest search and everyone you ever contacted.\nThe filters do not apply.");
+            ImGui.SetTooltip("Looks through your list and everyone you ever contacted.\nThe filters do not apply.");
         if (find.Length > 0)
         {
             ImGui.SameLine();
@@ -495,8 +528,9 @@ public sealed class MainWindow : Window
             {
                 PlayerActivity.Afk => Theme.Yellow,
                 PlayerActivity.Busy => Theme.Amber,
+                PlayerActivity.Unknown => ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled],
                 _ => Theme.Green,
-            }, isAfk ? "** AFK **" : player.ActivityText);
+            }, isAfk ? "** AFK **" : player.StatusText(DateTime.UtcNow));
             ImGui.TableNextColumn();
             ImGui.TextColored(textColor, player.KindText);
             ImGui.TableNextColumn();

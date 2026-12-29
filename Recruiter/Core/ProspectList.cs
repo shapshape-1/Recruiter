@@ -30,15 +30,16 @@ public static class ProspectList
     }
 
     /// <summary>
-    /// Keeps the order, but puts free trial players below everyone who can join, and players who were contacted
-    /// before at the very bottom.
+    /// Keeps the order, but puts players who may be offline below those who are around, free trial players below
+    /// everyone who can join, and players who were contacted before at the very bottom.
     /// </summary>
     public static List<Prospect> Prioritize(IEnumerable<Prospect> sorted, ContactHistory history) =>
-        sorted.OrderBy(p => history.IsDoNotContact(p.Key) ? 3 : history.WasContacted(p.Key) ? 2 : p.IsTrial ? 1 : 0).ToList();
+        sorted.OrderBy(p => history.IsDoNotContact(p.Key) ? 4 : history.WasContacted(p.Key) ? 3 : p.IsTrial ? 2
+            : p.Activity == PlayerActivity.Unknown ? 1 : 0).ToList();
 
     /// <summary>Someone who went quiet and could still join. Only useful for players who are online.</summary>
     public static bool IsFollowUp(Prospect player, ContactHistory history, DateTime utcNow) =>
-        player is { IsTrial: false, CompanyTag.Length: 0 } && history.IsFollowUpDue(player.Key, utcNow);
+        player is { IsTrial: false, CompanyTag.Length: 0, Activity: not PlayerActivity.Unknown } && history.IsFollowUpDue(player.Key, utcNow);
 
     /// <summary>
     /// Conversations: whoever waits for an answer first, longest wait on top, then the most recent ones, then
@@ -49,7 +50,12 @@ public static class ProspectList
             .ThenBy(p => history.IsWaiting(p.Key) ? history.Find(p.Key)!.LastReplyUtc!.Value.Ticks : -history.LastActivity(p.Key).Ticks)
             .ThenBy(p => p.Key, StringComparer.Ordinal).ToList();
 
-    /// <summary>The list after a refresh: new details win, and players not found again are kept or dropped.</summary>
-    public static List<Prospect> Merge(IEnumerable<Prospect> previous, IReadOnlyDictionary<string, Prospect> found, bool keepMissing) =>
-        previous.Where(p => keepMissing && !found.ContainsKey(p.Key)).Concat(found.Values).ToList();
+    /// <summary>
+    /// The list after a search: new details win, and nobody is removed. Players not found again keep their place, but
+    /// no longer count as online once they were last seen before <paramref name="offlineBefore"/>.
+    /// </summary>
+    public static List<Prospect> Merge(IEnumerable<Prospect> previous, IReadOnlyDictionary<string, Prospect> found, DateTime offlineBefore) =>
+        previous.Where(p => !found.ContainsKey(p.Key))
+            .Select(p => p.LastSeenUtc < offlineBefore ? p with { Activity = PlayerActivity.Unknown } : p)
+            .Concat(found.Values).ToList();
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json.Serialization;
 
 namespace Recruiter.Core;
 
@@ -35,9 +36,14 @@ public sealed record Prospect(
     /// <summary>Speaks the language this game client uses.</summary>
     public bool SharesLanguage { get; init; }
 
+    /// <summary>When a search last returned them. The default for players known only from the contact history.</summary>
+    public DateTime LastSeenUtc { get; init; }
+
     /// <summary>Identifies the player in the contact history and in /tell.</summary>
+    [JsonIgnore]
     public string Key => $"{Name}@{World}";
 
+    [JsonIgnore]
     public string KindText => Kind switch
     {
         ProspectKind.None => string.Empty,
@@ -45,6 +51,7 @@ public sealed record Prospect(
         _ => IsTrial ? "New (free trial)" : "New",
     };
 
+    [JsonIgnore]
     public string ActivityText => Activity switch
     {
         PlayerActivity.Online => "Online",
@@ -52,6 +59,17 @@ public sealed record Prospect(
         PlayerActivity.Afk => "AFK",
         _ => string.Empty,
     };
+
+    /// <summary>The status to show, which says how long ago someone was seen when they may be offline.</summary>
+    public string StatusText(DateTime utcNow)
+    {
+        if (Activity != PlayerActivity.Unknown || LastSeenUtc == default)
+            return ActivityText;
+        var ago = utcNow - LastSeenUtc;
+        return ago.TotalHours < 1 ? $"Seen {Math.Max(1, (int)ago.TotalMinutes)}m ago"
+            : ago.TotalDays < 1 ? $"Seen {(int)ago.TotalHours}h ago"
+            : $"Seen {(int)ago.TotalDays}d ago";
+    }
 
     /// <summary>A player known only from the contact history, not from the current search.</summary>
     public static Prospect FromKey(string key)

@@ -224,17 +224,39 @@ public class ReplyTests
     }
 
     [Fact]
-    public void Refresh_updates_players_and_drops_the_missing_only_when_told()
+    public void Refresh_adds_players_and_never_removes_any()
     {
-        Prospect[] before = [Prospect.FromKey("A A@Odin"), Prospect.FromKey("B B@Odin")];
-        var found = new System.Collections.Generic.Dictionary<string, Prospect>
-        {
-            ["B B@Odin"] = before[1] with { Activity = PlayerActivity.Afk },
-        };
-        Assert.Equal(["B B"], ProspectList.Merge(before, found, false).Select(p => p.Name));
-        var kept = ProspectList.Merge(before, found, true);
-        Assert.Equal(["A A", "B B"], kept.Select(p => p.Name));
-        Assert.Equal(PlayerActivity.Afk, kept[1].Activity);
+        Prospect[] before =
+        [
+            Prospect.FromKey("A A@Odin") with { Activity = PlayerActivity.Online, LastSeenUtc = Now.AddHours(-2) },
+            Prospect.FromKey("B B@Odin") with { Activity = PlayerActivity.Online, LastSeenUtc = Now.AddHours(-2) },
+        ];
+        var found = new[] { before[1] with { Activity = PlayerActivity.Afk, LastSeenUtc = Now }, Prospect.FromKey("C C@Odin") }.ToDictionary(p => p.Key);
+
+        var list = ProspectList.Merge(before, found, Now);
+        Assert.Equal(["A A", "B B", "C C"], list.Select(p => p.Name));
+        Assert.Equal([PlayerActivity.Unknown, PlayerActivity.Afk], list.Take(2).Select(p => p.Activity));
+        Assert.Equal("Seen 2h ago", list[0].StatusText(Now));
+
+        // A search that was cut short does not show who is offline.
+        Assert.Equal(PlayerActivity.Online, ProspectList.Merge(before, found, Now.AddHours(-3))[0].Activity);
+    }
+
+    [Fact]
+    public void The_saved_list_comes_back_without_old_players()
+    {
+        var recent = new Prospect("A A", "Odin", ProspectKind.NewAdventurer, "CNJ", "Old Gridania", "NOIR", PlayerActivity.Online)
+            { SharesLanguage = true, LastSeenUtc = Now.AddDays(-13) };
+        var old = Prospect.FromKey("B B@Odin") with { LastSeenUtc = Now.AddDays(-15) };
+        Assert.Equal([recent with { Activity = PlayerActivity.Unknown }], SavedPlayers.Read(SavedPlayers.Write([recent, recent, old]), Now));
+        Assert.Empty(SavedPlayers.Read("[null, {}]", Now));
+    }
+
+    [Fact]
+    public void Players_who_may_be_offline_are_below_those_who_are_around()
+    {
+        Prospect[] players = [Prospect.FromKey("A A@Odin"), Prospect.FromKey("B B@Odin") with { Activity = PlayerActivity.Online }];
+        Assert.Equal(["B B", "A A"], ProspectList.Prioritize(players, Contacted()).Select(p => p.Name));
     }
 
     [Fact]
@@ -950,14 +972,15 @@ public class TalkingTests
         history.CloseTalk("Closed C@Odin");
         history.RecordReply("Talk T@Odin", "hi", Now.AddDays(-1));
         history.MarkAnswered("Talk T@Odin");
-        var quiet = Prospect.FromKey("Quiet Q@Odin");
+        var quiet = Prospect.FromKey("Quiet Q@Odin") with { Activity = PlayerActivity.Online };
         bool Due(Prospect p) => ProspectList.IsFollowUp(p, history, Now);
 
         Assert.True(Due(quiet));
         Assert.False(Due(quiet with { CompanyTag = "ABC" }));
         Assert.False(Due(quiet with { IsTrial = true }));
-        Assert.False(Due(Prospect.FromKey("Closed C@Odin")));
-        Assert.False(Due(Prospect.FromKey("Talk T@Odin")));
+        Assert.False(Due(quiet with { Activity = PlayerActivity.Unknown }));
+        Assert.False(Due(Prospect.FromKey("Closed C@Odin") with { Activity = PlayerActivity.Online }));
+        Assert.False(Due(Prospect.FromKey("Talk T@Odin") with { Activity = PlayerActivity.Online }));
         Assert.Equal(["Talk T", "Quiet Q"], ProspectList.ByConversation([quiet, Prospect.FromKey("Talk T@Odin")], history, Now).Select(p => p.Name));
 
         // Someone who is not online is not listed for this.
