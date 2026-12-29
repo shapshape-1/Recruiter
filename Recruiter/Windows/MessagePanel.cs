@@ -25,6 +25,8 @@ public sealed class MessagePanel(
     /// <summary>Raised with the players when messages to them are on their way.</summary>
     public event Action<List<Prospect>>? Sent;
 
+    private QuickAnswer? Goodbye => config.Answers.Find(a => a.Title == SpecialScripts.GoodbyeAnswer);
+
     public bool IsBusy => search.IsRunning || sender.IsSending || inviter.IsRunning;
 
     /// <summary>Opens the editor for a script, or for one of the <see cref="SpecialScripts"/>.</summary>
@@ -70,6 +72,9 @@ public sealed class MessagePanel(
         [
             new() { Title = SpecialScripts.HowToAccept, Text = config.HowToAcceptText, Id = SpecialScripts.HowToAccept },
             new() { Title = SpecialScripts.FollowUp, Text = config.FollowUpText, Id = SpecialScripts.FollowUp },
+
+            // Makes no sense for someone who never heard from us, so it is left out for them.
+            new() { Title = SpecialScripts.GoodbyeAnswer, Text = players.Exists(p => history.WasContacted(p.Key)) ? TextOf(SpecialScripts.Goodbye) : string.Empty, Id = SpecialScripts.Goodbye },
         ];
         foreach (var script in config.Messages.Concat(special).Where(s => s.Text.Trim().Length > 0))
         {
@@ -92,7 +97,8 @@ public sealed class MessagePanel(
     private (List<Prospect> To, string Problem) Check(string id, List<Prospect> players)
     {
         var script = config.Messages.Find(s => s.Id == id);
-        var to = players.FindAll(p => !history.IsDoNotContact(p.Key) && !(script?.OnlyNew == true && history.WasContacted(p.Key)));
+        var to = players.FindAll(p => !history.IsDoNotContact(p.Key) && !(script?.OnlyNew == true && history.WasContacted(p.Key))
+            && (id != SpecialScripts.Goodbye || history.WasContacted(p.Key)));
         var problem = IsBusy ? "wait until the current search or message is done"
             : TextOf(id).Trim().Length == 0 ? "this message is empty"
             : to.Count == 0 ? "already contacted, or marked do not contact"
@@ -116,6 +122,7 @@ public sealed class MessagePanel(
         SpecialScripts.Recruit => config.InviteMessage,
         SpecialScripts.FollowUp => config.FollowUpText,
         SpecialScripts.HowToAccept => config.HowToAcceptText,
+        SpecialScripts.Goodbye => Goodbye?.Text ?? string.Empty,
         _ => config.WelcomeText,
     };
 
@@ -133,7 +140,8 @@ public sealed class MessagePanel(
             return;
 
         var script = config.Messages.Find(s => s.Id == editing);
-        if (script == null && editing is not (SpecialScripts.Recruit or SpecialScripts.FollowUp or SpecialScripts.Welcome or SpecialScripts.HowToAccept))
+        if (script == null && editing is not (SpecialScripts.Recruit or SpecialScripts.FollowUp or SpecialScripts.Welcome or SpecialScripts.HowToAccept)
+            && !(editing == SpecialScripts.Goodbye && Goodbye != null))
         {
             editing = string.Empty;
             return;
@@ -169,6 +177,7 @@ public sealed class MessagePanel(
                 SpecialScripts.Recruit => "Invite message: sent right after the Free Company invite",
                 SpecialScripts.FollowUp => "Follow-up: a nudge for someone who went quiet. Empty hides it.",
                 SpecialScripts.HowToAccept => "How to accept the invite: for anyone who asks what to do. Empty hides it.",
+                SpecialScripts.Goodbye => "Polite goodbye: for someone who is not interested. Empty hides it.",
                 _ => "Welcome message: goes to Free Company chat, where everyone can see it.",
             });
         }
@@ -202,6 +211,8 @@ public sealed class MessagePanel(
                 config.FollowUpText = text;
             else if (editing == SpecialScripts.HowToAccept)
                 config.HowToAcceptText = text;
+            else if (editing == SpecialScripts.Goodbye)
+                Goodbye!.Text = text;
             else
                 config.WelcomeText = text;
         }

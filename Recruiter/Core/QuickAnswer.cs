@@ -81,7 +81,7 @@ public sealed class QuickAnswer
         },
         new()
         {
-            Title = "Polite goodbye",
+            Title = SpecialScripts.GoodbyeAnswer,
             Keywords = "no thanks, no thank you, not interested, no",
             Text = "No problem at all, {first}! Have fun out there.",
         },

@@ -29,7 +29,7 @@ When someone you contacted sends you a tell, they move to the **Talking** tab, w
 
 **Edit messages** in the right-click menu changes, adds and deletes messages. Nothing is ever sent by itself.
 
-When someone replies, right-click them and choose **Recommended response**. It puts an answer in the box at the bottom, where you edit it and press **Enter** to send it. **Write another response** asks the AI for a new one, and **Saved answers** puts one of your own there.
+When someone replies, right-click them and choose **Recommended response**. It puts an answer in the box at the bottom, where you edit it and press **Enter** to send it. **Write another response** asks the AI for a new one, and **Saved answers** puts one of your own there. **Send Polite goodbye** goes straight to someone who is not interested.
 
 Without the AI, the recommendation is your best saved answer. The plugin compares words, allows for short forms and small typos, so read it before you send it. If you pick a different saved answer, similar messages get that one next time. Change the answers under **AI, answers and more**.
 

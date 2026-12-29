@@ -585,7 +585,7 @@ public sealed class MainWindow : Window
         using var saved = ImRaii.Menu("Saved answers");
         if (!saved)
             return;
-        foreach (var answer in config.Answers.Where(a => a.Text.Trim().Length > 0))
+        foreach (var answer in config.Answers.Where(a => a.Text.Trim().Length > 0 && a.Title != SpecialScripts.GoodbyeAnswer))
         {
             if (ImGui.MenuItem($"{answer.Title}###answer{config.Answers.IndexOf(answer)}"))
                 Offer(player, new Recommended(answer.Text.Trim(), answer), ready ? record!.LastReply : string.Empty, true);
@@ -695,6 +695,8 @@ public sealed class MainWindow : Window
             messages.Edit(SpecialScripts.HowToAccept);
         if (ImGui.MenuItem(SpecialScripts.FollowUp))
             messages.Edit(SpecialScripts.FollowUp);
+        if (config.Answers.Exists(a => a.Title == SpecialScripts.GoodbyeAnswer) && ImGui.MenuItem(SpecialScripts.GoodbyeAnswer))
+            messages.Edit(SpecialScripts.Goodbye);
         if (ImGui.MenuItem("Welcome message"))
             messages.Edit(SpecialScripts.Welcome);
     }
