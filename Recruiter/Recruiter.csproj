@@ -2,7 +2,7 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
     <!-- Raise this number to publish an update: every new version pushed to main becomes a release. -->
-    <Version>0.18.4.0</Version>
+    <Version>0.18.5.0</Version>
     <Author>Recruiter contributors</Author>
     <Name>Recruiter</Name>
     <Punchline>Find new and returning players and invite them with a saved message.</Punchline>
