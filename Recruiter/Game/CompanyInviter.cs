@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Dalamud.Game.Chat;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Utility;
 using FFXIVClientStructs.FFXIV.Client.UI;
@@ -35,6 +37,12 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
     private static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan MenuTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan PromptTimeout = TimeSpan.FromSeconds(5);
+
+    // The menu can be on screen a moment before all of its entries are.
+    private static readonly TimeSpan MenuFillTime = TimeSpan.FromSeconds(1.5);
+
+    // How long the user has to finish an invite by hand and still get the instructions sent.
+    private static readonly TimeSpan ByHandTime = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(1.5);
 
     private Step step;
@@ -44,6 +52,12 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
     private uint lastCount;
     private DateTime lastChange;
     private DateTime deadline;
+    private DateTime? menuSeen;
+    private Prospect? byHand;
+    private DateTime byHandUntil;
+    private string confirmed = string.Empty;
+    private DateTime confirmedAt;
+    private string byHandFollowUp = string.Empty;
 
     public bool IsRunning => step != Step.Idle;
     public string Status { get; private set; } = string.Empty;
@@ -93,6 +107,8 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
         }
 
         player = target;
+        menuSeen = null;
+        byHand = null;
         contentId = 0;
         lastCount = 0;
         proxy->ClearData();
@@ -118,6 +134,9 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
 
         if (DateTime.UtcNow >= deadline)
         {
+            // Not for someone who was not found: there is nobody to right-click.
+            if (step != Step.Searching)
+                WaitForHand(player);
             Stop(step switch
             {
                 Step.Searching => $"{player.Name} was not found in Player Search. They may be offline.",
@@ -194,17 +213,29 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
             return;
         }
 
+        menuSeen ??= DateTime.UtcNow;
         var label = AddonText(InviteLabelRow);
+        var entries = new List<string>();
+        var isOff = false;
         var values = menu->AtkValuesSpan;
         var count = values.Length > MenuHeaderValues ? (int)values[0].UInt : 0;
         for (var i = 0; i < count && MenuHeaderValues + i < values.Length; i++)
         {
-            if (label.Length == 0 || values[MenuHeaderValues + i].GetValueAsString() != label)
+            var entry = values[MenuHeaderValues + i].GetValueAsString() ?? string.Empty;
+            entries.Add(entry);
+            if (!InvitePrompt.IsLabel(entry, label))
                 continue;
 
-            // After the labels comes one "disabled" flag for each entry.
+            // After the labels comes one "disabled" flag for each entry. Entries from other plugins can leave
+            // something else in its place, which says nothing.
             var flag = MenuHeaderValues + count + i;
-            if (flag < values.Length && values[flag].Int != 0)
+            isOff = flag < values.Length && values[flag].Type switch
+            {
+                AtkValueType.Bool => values[flag].Byte != 0,
+                AtkValueType.Int or AtkValueType.UInt => values[flag].Int != 0,
+                _ => false,
+            };
+            if (isOff)
                 break;
 
             var args = stackalloc AtkValue[5];
@@ -219,7 +250,51 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
             return;
         }
 
-        Stop($"The game does not offer a Free Company invite for {target.Name}. Check that your rank can invite and that they are not in a Free Company.");
+        if (DateTime.UtcNow - menuSeen < MenuFillTime)
+            return;
+
+        // Only the game's own words, so there is nothing private in it.
+        Plugin.Log.Warning("No usable \"{Label}\" in the menu (greyed out: {IsOff}). Entries: {Entries}", label, isOff, string.Join(" | ", entries));
+        WaitForHand(target);
+        Stop(isOff
+            ? $"\"{label}\" is greyed out for {target.Name}. They may be in a Free Company already, or your rank cannot invite."
+            : $"I could not find \"{label}\" in the menu. Invite {target.Name} by hand and I will do the rest. Menu: {string.Join(", ", entries)}");
+    }
+
+    private void WaitForHand(Prospect target)
+    {
+        byHand = target;
+        byHandFollowUp = followUp;
+        byHandUntil = DateTime.UtcNow + ByHandTime;
+    }
+
+    /// <summary>
+    /// Marks players the user invited without the plugin. The instructions only follow when the user asked for the
+    /// invite here first and the plugin could not finish it.
+    /// </summary>
+    public void OnChatMessage(IHandleableChatMessage message)
+    {
+        // Lines from the game have no sender, so no player can fake one.
+        if (message.Sender.TextValue.Length > 0 || InvitePrompt.InvitedName(message.Message.TextValue) is not { } name)
+            return;
+
+        // The plugin's own invites are handled where it confirms them.
+        if (confirmed == name && DateTime.UtcNow - confirmedAt < PromptTimeout)
+            return;
+
+        var target = byHand is { } asked && asked.Name == name && DateTime.UtcNow < byHandUntil ? asked : null;
+        var key = target?.Key ?? $"{name}@{Plugin.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText()}";
+        if (target == null && !history.WasContacted(key))
+            return;
+        history.Record(key, ContactStatus.Invited, string.Empty, DateTime.UtcNow);
+        config.Save();
+        if (target == null)
+            return;
+        byHand = null;
+        if (player?.Key == key)
+            Stop(string.Empty);
+        Status = $"Invited {name}.";
+        sender.SendFollowUp(target, byHandFollowUp);
     }
 
     private void Confirm(Prospect target)
@@ -245,6 +320,7 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
         if (!dialog->YesButton->IsEnabled)
             return;
 
+        (confirmed, confirmedAt) = (target.Name, DateTime.UtcNow);
         addon->FireCallbackInt(0);
         history.Record(target.Key, ContactStatus.Invited, string.Empty, DateTime.UtcNow);
         config.Save();

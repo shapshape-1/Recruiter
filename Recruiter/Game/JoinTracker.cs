@@ -9,7 +9,7 @@ using Recruiter.Core;
 namespace Recruiter.Game;
 
 /// <summary>
-/// Notices when an invited player becomes a member: from the game's own message, or from the member list, which
+/// Notices when a contacted player becomes a member: from the game's own message, or from the member list, which
 /// the game only fills once the Free Company window has been opened.
 /// </summary>
 public sealed unsafe class JoinTracker(Configuration config, ContactHistory history)
@@ -25,7 +25,7 @@ public sealed unsafe class JoinTracker(Configuration config, ContactHistory hist
         if (message.LogKind is not (XivChatType.FreeCompanyAnnouncement or XivChatType.SystemMessage))
             return;
         var text = message.Message.TextValue;
-        var key = history.Invited.FirstOrDefault(k => JoinMessage.Matches(text, k.Split('@')[0]));
+        var key = history.MayJoin.FirstOrDefault(k => JoinMessage.Matches(text, k.Split('@')[0]));
         if (key != null)
             MarkJoined(key);
     }
@@ -36,9 +36,9 @@ public sealed unsafe class JoinTracker(Configuration config, ContactHistory hist
             return;
         nextCheck = DateTime.UtcNow + Interval;
 
-        var invited = history.Invited.ToHashSet();
+        var known = history.MayJoin.ToHashSet();
         var members = InfoProxyFreeCompanyMember.Instance();
-        if (invited.Count == 0 || members == null || members->CharData == null)
+        if (known.Count == 0 || members == null || members->CharData == null)
             return;
 
         // Everyone in a Free Company shares its home world, so the name is enough.
@@ -46,7 +46,7 @@ public sealed unsafe class JoinTracker(Configuration config, ContactHistory hist
         foreach (ref readonly var member in members->CharDataSpan)
         {
             var key = $"{member.NameString.Trim()}@{world}";
-            if (invited.Contains(key))
+            if (known.Contains(key))
                 MarkJoined(key);
         }
     }

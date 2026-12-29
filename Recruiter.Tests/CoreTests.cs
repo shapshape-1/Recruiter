@@ -194,7 +194,7 @@ public class ReplyTests
     public void Guesses_the_tone(string reply, ReplyTone expected) => Assert.Equal(expected, ReplyToneGuess.Guess(reply));
 
     [Fact]
-    public void Replies_show_first_even_when_filtered_or_not_searched()
+    public void Replies_show_even_when_filtered_or_not_searched()
     {
         var history = Contacted("Zed Z@Odin", "Gone G@Odin", "Quiet Q@Odin");
         history.RecordReply("Zed Z@Odin", "yes", Now);
@@ -209,28 +209,21 @@ public class ReplyTests
             return string.Join(",", ProspectList.Prioritize(sorted, history).Select(p => p.Name));
         }
 
-        Assert.Equal("Zed Z,Ann A,Gone G", Shown(Now));
-        Assert.Equal("Zed Z,Ann A", Shown(Now.AddDays(8)));
+        Assert.Equal("Ann A,Gone G,Zed Z", Shown(Now));
+        Assert.Equal("Ann A,Zed Z", Shown(Now.AddDays(8)));
     }
 
     [Fact]
-    public void Afk_players_go_last_unless_they_are_waiting()
+    public void Contacted_players_go_to_the_very_bottom_below_free_trials()
     {
-        var history = Contacted("B B@Odin");
-        history.RecordReply("B B@Odin", "yes", Now);
+        var history = Contacted("A A@Odin", "B B@Odin");
+        history.SetDoNotContact("A A@Odin", true, Now);
         Prospect[] players =
         [
-            Prospect.FromKey("A A@Odin") with { Activity = PlayerActivity.Afk },
-            Prospect.FromKey("B B@Odin") with { Activity = PlayerActivity.Afk },
-            Prospect.FromKey("C C@Odin") with { Activity = PlayerActivity.Online },
+            Prospect.FromKey("A A@Odin"), Prospect.FromKey("B B@Odin"), Prospect.FromKey("C C@Odin") with { IsTrial = true },
+            Prospect.FromKey("D D@Odin") with { Activity = PlayerActivity.Afk }, Prospect.FromKey("E E@Odin"),
         ];
-        Assert.Equal(["B B", "C C", "A A"], ProspectList.Prioritize(players, history).Select(p => p.Name));
-
-        // Free trial players go below everyone, unless they are waiting too.
-        var withTrials = players.Select(p => p.Name == "C C" ? p : p with { IsTrial = true });
-        Assert.Equal(["B B", "C C", "A A"], ProspectList.Prioritize(withTrials, history).Select(p => p.Name));
-        var trialFirst = players.Select(p => p with { IsTrial = p.Name == "C C" });
-        Assert.Equal(["B B", "A A", "C C"], ProspectList.Prioritize(trialFirst, history).Select(p => p.Name));
+        Assert.Equal(["D D", "E E", "C C", "B B", "A A"], ProspectList.Prioritize(players, history).Select(p => p.Name));
     }
 
     [Fact]
@@ -432,7 +425,7 @@ public class WorkflowTests
         Opened("A A");
         history.Record("A A@Odin", ContactStatus.Invited, "", Now);
         history.Record("A A@Odin", ContactStatus.Contacted, "", Now, SpecialScripts.Recruit);
-        Assert.Equal(["A A@Odin"], history.Invited);
+        Assert.Equal(["A A@Odin"], history.MayJoin);
         Assert.True(history.MarkJoined("A A@Odin", Now));
         Assert.False(history.MarkJoined("A A@Odin", Now));
         Assert.Equal(1, board.Scripts["Message 1"].Joins);
@@ -937,7 +930,7 @@ public class WelcomeTests
 public class DefaultOrderTests
 {
     [Fact]
-    public void Best_fit_comes_first_then_afk_then_free_trial()
+    public void Best_fit_comes_first_then_names_and_free_trials_last()
     {
         static Prospect P(string name, ProspectKind kind, PlayerActivity activity = PlayerActivity.Online, bool trial = false) =>
             new(name, "Odin", kind, "", "", "", activity) { IsTrial = trial, SharesLanguage = true };
@@ -945,9 +938,10 @@ public class DefaultOrderTests
         [
             P("Trial A", ProspectKind.NewAdventurer, trial: true), P("Afk B", ProspectKind.NewAdventurer, PlayerActivity.Afk),
             P("Returner C", ProspectKind.Returner), P("New D", ProspectKind.NewAdventurer), P("Busy E", ProspectKind.NewAdventurer, PlayerActivity.Busy),
+            P("New B", ProspectKind.NewAdventurer),
         ];
         var sorted = ProspectSort.Sort(found, ProspectColumn.Score, true, _ => "", _ => "", p => ProspectScore.Of(p, "Odin"));
-        Assert.Equal(["New D", "Returner C", "Busy E", "Afk B", "Trial A"], ProspectList.Prioritize(sorted, new ContactHistory([], new Scoreboard())).Select(p => p.Name));
+        Assert.Equal(["New B", "New D", "Returner C", "Busy E", "Afk B", "Trial A"], ProspectList.Prioritize(sorted, new ContactHistory([], new Scoreboard())).Select(p => p.Name));
     }
 }
 
@@ -1017,5 +1011,35 @@ public class TalkingTests
         Reply("Old Wait@Odin", 2, false);
         var shown = ProspectList.ByConversation(ProspectList.Build([], _ => false, history, Now), history);
         Assert.Equal(["Old Wait", "New Wait", "New Done", "Old Done"], shown.Select(p => p.Name));
+    }
+}
+
+public class InviteByHandTests
+{
+    [Theory]
+    [InlineData("You invite Alex Sample to your free company.", "Alex Sample")]
+    [InlineData("You invite Alex Sample to join your party.", null)]
+    [InlineData("Cat Dee: You invite Alex Sample to your free company.", null)]
+    [InlineData("Alex Sample invites you to a free company.", null)]
+    public void Reads_who_was_invited(string line, string? expected) => Assert.Equal(expected, InvitePrompt.InvitedName(line));
+
+    [Theory]
+    [InlineData("Invite to Company", true)]
+    [InlineData("\u0002 Invite to Company\u0003", true)]
+    [InlineData("Invite to New Company", false)]
+    [InlineData("View Company Profile", false)]
+    [InlineData("", false)]
+    public void Finds_the_menu_entry(string entry, bool expected) => Assert.Equal(expected, InvitePrompt.IsLabel(entry, "Invite to Company"));
+
+    [Fact]
+    public void Someone_who_was_contacted_can_join_without_a_known_invite()
+    {
+        var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var history = new ContactHistory([], new Scoreboard());
+        history.Record("A A@Odin", ContactStatus.Contacted, "hi", now, "Short");
+        history.Import([new SharedContact("B B@Odin", now, false)], now);
+        Assert.Equal(["A A@Odin"], history.MayJoin);
+        Assert.True(history.MarkJoined("A A@Odin", now));
+        Assert.Empty(history.MayJoin);
     }
 }

@@ -63,6 +63,7 @@ public sealed class Plugin : IDalamudPlugin
         Chat.ChatMessage += sender.OnChatMessage;
         Chat.ChatMessage += inbox.OnChatMessage;
         Chat.ChatMessage += joins.OnChatMessage;
+        Chat.ChatMessage += inviter.OnChatMessage;
         inbox.ReplyReceived += OnReply;
         joins.Joined += OnJoined;
         nextUp.ReadRequested += mainWindow.ShowPlayer;
@@ -75,6 +76,7 @@ public sealed class Plugin : IDalamudPlugin
         nextUp.ReadRequested -= mainWindow.ShowPlayer;
         joins.Joined -= OnJoined;
         inbox.ReplyReceived -= OnReply;
+        Chat.ChatMessage -= inviter.OnChatMessage;
         Chat.ChatMessage -= joins.OnChatMessage;
         Chat.ChatMessage -= inbox.OnChatMessage;
         Chat.ChatMessage -= sender.OnChatMessage;

@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace Recruiter.Core;
 
@@ -16,6 +17,17 @@ public static class InvitePrompt
         var expected = Letters(template);
         var at = prompt.IndexOf(name, StringComparison.Ordinal);
         return expected.Length > 0 && at >= 0 && Letters(prompt.Remove(at, name.Length)) == expected;
+    }
+
+    /// <summary>True when a menu entry is the invite, whatever invisible characters surround it.</summary>
+    public static bool IsLabel(string entry, string label) =>
+        Letters(label).Length > 0 && Letters(entry).Contains(Letters(label), StringComparison.Ordinal);
+
+    /// <summary>Who the user invited, from the game's own line about it, or null for any other line.</summary>
+    public static string? InvitedName(string line)
+    {
+        var match = Regex.Match(line.Trim(), @"^You invite (\S+ \S+) to your free company\.$", RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups[1].Value : null;
     }
 
     // The game wraps lines and adds invisible characters, so only letters and digits are compared.

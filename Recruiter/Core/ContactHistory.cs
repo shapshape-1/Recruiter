@@ -152,7 +152,13 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
         && r.Script.Length > 0 && !r.SentScripts.Contains(SpecialScripts.FollowUp)
         && utcNow - r.LastContactUtc >= FollowUpAfter && utcNow - r.LastContactUtc <= FollowUpUntil;
 
-    public IEnumerable<string> Invited => records.Where(r => r.Value.Status == ContactStatus.Invited).Select(r => r.Key);
+    /// <summary>
+    /// Everyone who could turn up as a new member. Not only invited players, because invites sent by hand can be missed.
+    /// Other officers' contacts count once they were invited here.
+    /// </summary>
+    public IEnumerable<string> MayJoin => records
+        .Where(r => r.Value.Status == ContactStatus.Invited || (r.Value.Status != ContactStatus.Joined && !r.Value.Shared))
+        .Select(r => r.Key);
 
     /// <returns>False when they were already known to have joined.</returns>
     public bool MarkJoined(string key, DateTime utcNow)

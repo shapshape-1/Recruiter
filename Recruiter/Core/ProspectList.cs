@@ -21,11 +21,11 @@ public static class ProspectList
     }
 
     /// <summary>
-    /// Puts players who are waiting for an answer at the top and AFK and do-not-contact players at the
-    /// bottom, and keeps the order otherwise. Someone who replied stays at the top even when AFK.
+    /// Keeps the order, but puts free trial players below everyone who can join, and players who were contacted
+    /// before at the very bottom.
     /// </summary>
     public static List<Prospect> Prioritize(IEnumerable<Prospect> sorted, ContactHistory history) =>
-        sorted.OrderBy(p => history.IsWaiting(p.Key) ? 0 : p.IsTrial ? 4 : history.IsDoNotContact(p.Key) ? 3 : p.Activity == PlayerActivity.Afk ? 2 : 1).ToList();
+        sorted.OrderBy(p => history.IsDoNotContact(p.Key) ? 3 : history.WasContacted(p.Key) ? 2 : p.IsTrial ? 1 : 0).ToList();
 
     /// <summary>Conversations: whoever waits for an answer first, longest wait on top, then the most recent ones.</summary>
     public static List<Prospect> ByConversation(IEnumerable<Prospect> players, ContactHistory history) =>
