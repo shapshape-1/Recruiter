@@ -96,6 +96,8 @@ public sealed class ToolsWindow : Window
             ImGui.SameLine();
             if (ImGui.Button("Try it"))
                 tryOpen = !tryOpen;
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Practice with the AI and teach it better answers. Each question uses a little API credit.");
             ImGui.SameLine();
             using (ImRaii.Disabled(!ImGui.GetIO().KeyCtrl))
             {
@@ -171,6 +173,8 @@ public sealed class ToolsWindow : Window
     {
         ImGui.Separator();
         ImGui.TextUnformatted("Ask something the way a player would. Only you see this, nothing is sent in game.");
+        ImGui.TextColored(Theme.Amber, "Uses API credit: each question costs a little, usually well under a cent.");
+        ImGui.TextColored(Theme.Green, "Trains your AI: fix the reply and press Teach the AI this. It reads your version before every later reply, so it sounds more like you.");
         ImGui.SetNextItemWidth(-(130 * ImGuiHelpers.GlobalScale));
         var enter = ImGui.InputTextWithHint("##question", "do you guys have a house?", ref question, 300, ImGuiInputTextFlags.EnterReturnsTrue);
         ImGui.SameLine();
@@ -185,8 +189,8 @@ public sealed class ToolsWindow : Window
             }
         }
 
-        ImGui.TextDisabled("Each question uses a little of your API credit, usually well under a cent."
-                           + (ai.PracticeCost > 0 ? $" The last one cost about ${ai.PracticeCost:0.0000}." : string.Empty));
+        if (ai.PracticeCost > 0)
+            ImGui.TextDisabled($"The last question cost about ${ai.PracticeCost:0.0000}.");
 
         var practice = ai.Practice;
         var answered = practice.Chat.Count > 0 && !practice.Chat[^1].FromThem ? practice.Chat[^1] : null;
@@ -237,7 +241,7 @@ public sealed class ToolsWindow : Window
             if (ImGui.Button("Start over"))
                 ai.ResetPractice();
             ImGui.SameLine();
-            ImGui.TextDisabled("Teaching is free.");
+            ImGui.TextDisabled("Saving it costs nothing.");
         }
 
         ImGui.Separator();
