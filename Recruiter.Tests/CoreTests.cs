@@ -835,6 +835,28 @@ public class TalkingTests
     }
 
     [Fact]
+    public void Do_not_contact_players_stay_off_the_conversations()
+    {
+        System.Collections.Generic.Dictionary<string, ContactRecord> saved = [];
+        var own = new ContactHistory(saved, new Scoreboard());
+        own.Record("A A@Odin", ContactStatus.Contacted, "hi", Now, "Short");
+        own.RecordReply("A A@Odin", "no", Now);
+        own.SetDoNotContact("A A@Odin", true, Now);
+        own.RecordReply("A A@Odin", "thanks", Now);
+        Assert.False(own.IsTalking("A A@Odin", Now));
+        Assert.Equal(0, own.WaitingCount);
+        Assert.Equal("thanks", own.Find("A A@Odin")!.LastReply);
+
+        // Saved by an older version while it still waited for an answer.
+        saved["A A@Odin"].Waiting = true;
+        own = new ContactHistory(saved, new Scoreboard());
+        Assert.False(own.IsTalking("A A@Odin", Now));
+
+        own.SetDoNotContact("A A@Odin", false, Now);
+        Assert.True(own.IsTalking("A A@Odin", Now));
+    }
+
+    [Fact]
     public void An_invite_marks_them_and_keeps_them_in_the_conversations_until_they_join()
     {
         history.Record("A A@Odin", ContactStatus.Invited, "", Now);

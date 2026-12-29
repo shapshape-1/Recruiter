@@ -88,8 +88,21 @@ public sealed class ContactRecord
 }
 
 /// <summary>Who has been contacted before. Keys are "Name@World".</summary>
-public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Scoreboard scoreboard)
+public sealed class ContactHistory
 {
+    private readonly Dictionary<string, ContactRecord> records;
+    private readonly Scoreboard scoreboard;
+
+    public ContactHistory(Dictionary<string, ContactRecord> records, Scoreboard scoreboard)
+    {
+        this.records = records;
+        this.scoreboard = scoreboard;
+
+        // Older versions let a new reply ask for an answer that could not be sent.
+        foreach (var record in records.Values.Where(r => r.DoNotContact))
+            record.Waiting = false;
+    }
+
     public const int MaxChatLines = 30;
 
     private static readonly TimeSpan FollowUpAfter = TimeSpan.FromHours(24);
@@ -296,7 +309,9 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
         record.ClearDraft();
         record.LastReply = reply.Trim();
         record.LastReplyUtc = utcNow;
-        record.Waiting = true;
+
+        // Kept in the conversation, but someone who must not be messaged never waits for an answer.
+        record.Waiting = !record.DoNotContact;
         record.Closed = false;
 
         // A reply proves that the message arrived.

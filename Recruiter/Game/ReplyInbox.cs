@@ -30,7 +30,8 @@ public sealed class ReplyInbox(Configuration config, ContactHistory history)
         else
         {
             history.RecordReply(key, message.Message.TextValue, DateTime.UtcNow);
-            ReplyReceived?.Invoke(key.Split('@')[0]);
+            if (history.IsWaiting(key))
+                ReplyReceived?.Invoke(key.Split('@')[0]);
         }
 
         config.Save();
