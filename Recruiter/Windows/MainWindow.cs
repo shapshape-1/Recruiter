@@ -33,7 +33,6 @@ public sealed class MainWindow : Window
     private bool editorOpen;
     private bool openEditor;
     private int selectTab = -1;
-    private bool limitHit;
     private bool saveNeeded;
     private (string Key, DateTime Utc) shownChat;
 
@@ -256,7 +255,7 @@ public sealed class MainWindow : Window
             if (ImGui.Selectable($"{i + 1}", selection.Contains(player.Key), ImGuiSelectableFlags.SpanAllColumns))
             {
                 var io = ImGui.GetIO();
-                limitHit = !selection.Click(keys, player.Key, io.KeyShift, io.KeyCtrl, IsNew);
+                selection.Click(keys, player.Key, io.KeyShift, io.KeyCtrl, IsNew);
             }
 
             if (record != null && ImGui.IsItemHovered())
@@ -627,9 +626,7 @@ public sealed class MainWindow : Window
             saveNeeded = false;
         }
 
-        if (limitHit)
-            ImGui.TextColored(Theme.Amber, $"You can select up to {Selection.Max} players.");
-        else if (sender.IsSending)
+        if (sender.IsSending)
             ImGui.TextUnformatted(sender.Status);
         else if (inviter.Status.Length > 0)
             ImGui.TextUnformatted(inviter.Status);

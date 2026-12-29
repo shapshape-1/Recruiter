@@ -32,8 +32,6 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
         var lines = new List<Tell>();
         foreach (var player in players)
         {
-            if (lines.Count == Selection.Max)
-                break;
             if (history.IsDoNotContact(player.Key))
                 continue;
             if (script.OnlyNew && history.WasContacted(player.Key))
@@ -102,6 +100,11 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
         }
 
         var next = queue.Dequeue();
+
+        // A long batch takes a while, so they may have been marked since it started.
+        if (history.IsDoNotContact(next.Player.Key))
+            return;
+
         if (!history.WasContacted(next.Player.Key))
         {
             // Recorded before sending: if anything goes wrong, nobody gets an opening message twice.

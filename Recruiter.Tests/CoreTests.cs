@@ -10,7 +10,7 @@ public class SelectionTests
     private static readonly string[] Rows = Enumerable.Range(0, 30).Select(i => $"P{i}").ToArray();
     private readonly Selection selection = new();
 
-    private bool Click(int row, bool shift = false, bool ctrl = false, Func<string, bool>? can = null) =>
+    private void Click(int row, bool shift = false, bool ctrl = false, Func<string, bool>? can = null) =>
         selection.Click(Rows, Rows[row], shift, ctrl, can ?? (_ => true));
 
     private int[] Selected() => Enumerable.Range(0, Rows.Length).Where(i => selection.Contains(Rows[i])).ToArray();
@@ -29,28 +29,20 @@ public class SelectionTests
     public void Shift_click_selects_the_range_in_either_direction(int from, int to)
     {
         Click(from);
-        Assert.True(Click(to, shift: true));
+        Click(to, shift: true);
         Assert.Equal([2, 3, 4, 5, 6], Selected());
     }
 
     [Fact]
-    public void Shift_click_stops_at_ten()
+    public void Any_number_can_be_selected_and_ctrl_click_toggles()
     {
         Click(0);
-        Assert.True(Click(9, shift: true));
-        Assert.False(Click(20, shift: true));
-        Assert.Equal(Enumerable.Range(0, 10), Selected());
-    }
-
-    [Fact]
-    public void Ctrl_click_toggles_and_respects_the_limit()
-    {
-        Click(0);
-        Click(9, shift: true);
-        Assert.False(Click(15, ctrl: true));
-        Assert.True(Click(3, ctrl: true));
-        Assert.True(Click(15, ctrl: true));
-        Assert.Equal(10, selection.Count);
+        Click(29, shift: true);
+        Assert.Equal(30, selection.Count);
+        Click(3, ctrl: true);
+        Assert.Equal(29, selection.Count);
+        Click(3, ctrl: true);
+        Assert.Equal(30, selection.Count);
     }
 
     [Fact]
