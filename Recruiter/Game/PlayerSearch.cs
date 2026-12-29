@@ -47,6 +47,7 @@ public sealed unsafe class PlayerSearch : IDisposable
     private readonly SearchSignal signal = new();
     private DateTime startedAt;
     private bool requested;
+    private bool held;
     private bool watching;
 
     // A name from an earlier search would hide everyone else.
@@ -73,6 +74,12 @@ public sealed unsafe class PlayerSearch : IDisposable
     private DateTime lastGrowth;
 
     public bool IsRunning => plan != null;
+
+    /// <summary>Set while an invite needs the game's Player Search. The search then stops after its current step.</summary>
+    public bool Hold { get; set; }
+
+    /// <summary>True when an invite can use the game's Player Search.</summary>
+    public bool IsFree => plan == null || held;
     public int FoundCount => found.Count;
 
     /// <summary>How far the search is, from 0 to 1. Moves a little while the game is still answering.</summary>
@@ -142,7 +149,7 @@ public sealed unsafe class PlayerSearch : IDisposable
         kindsEverywhere = ProspectKind.None;
         plan = new SearchPlan(mode == SearchMode.Deep ? Areas() : null);
         pace = new SearchPace();
-        requested = false;
+        requested = held = false;
         startedAt = DateTime.UtcNow;
         startAt = startedAt.AddMilliseconds(500);
         Status = "Opening Player Search...";
@@ -157,7 +164,7 @@ public sealed unsafe class PlayerSearch : IDisposable
             return;
         plan = null;
         forgetting = false;
-        ForgetArea();
+        ForgetFilters();
         if (Results.Count == 0)
             Results = replaced;
         Status = reason;
@@ -199,6 +206,26 @@ public sealed unsafe class PlayerSearch : IDisposable
         var now = DateTime.UtcNow;
         if (!requested)
         {
+            if (Hold && !forgetting)
+            {
+                if (now < startAt)
+                    return;
+                if (!held)
+                    ForgetFilters();
+                held = true;
+                Status = "Paused for your invite. The search goes on by itself after it.";
+                return;
+            }
+
+            if (held)
+            {
+                // The invite looked someone up by name, and that name would hide everyone else.
+                held = false;
+                nameLeft = true;
+                forgot = false;
+                startAt = now + PauseBetweenSearches;
+            }
+
             if (now < startAt)
                 return;
             if (!forgetting && ClearWindow())
@@ -270,7 +297,7 @@ public sealed unsafe class PlayerSearch : IDisposable
 
         var incomplete = plan.Incomplete;
         plan = null;
-        ForgetArea();
+        ForgetFilters();
         Finish(incomplete);
         if (rawTotal == 0)
         {
@@ -282,12 +309,16 @@ public sealed unsafe class PlayerSearch : IDisposable
             Status += " There may be more people, because the game limits how many it shows. Press Refresh to look again.";
     }
 
-    /// <summary>Otherwise the game's next search, such as the one for an invite, might only look in the last area.</summary>
-    private static void ForgetArea()
+    /// <summary>Otherwise the game's next search, such as the one for an invite, might only look where the last one did.</summary>
+    private static void ForgetFilters()
     {
         var proxy = InfoProxySearch.Instance();
-        if (proxy != null)
-            proxy->LocationCount = 0;
+        if (proxy == null)
+            return;
+        proxy->LocationCount = 0;
+        proxy->JobMask = ulong.MaxValue;
+        proxy->LevelMin = 1;
+        proxy->LevelMax = SearchPlan.MaxLevel;
     }
 
     private static bool HasName()

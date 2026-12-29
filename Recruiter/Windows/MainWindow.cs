@@ -861,8 +861,7 @@ public sealed partial class MainWindow : Window
 
     private void DrawInviteItems(Prospect player, ContactRecord? record)
     {
-        var problem = search.IsRunning ? "wait for the search, or press Stop search"
-            : inviter.IsRunning ? "wait until the current invite is done"
+        var problem = inviter.IsRunning ? "wait until the current invite is done"
             : history.IsDoNotContact(player.Key) ? "marked do not contact"
             : record?.Status == ContactStatus.Joined ? "already recruited"
             : player.IsTrial ? "free trial players cannot join"

@@ -90,8 +90,10 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnUpdate(IFramework framework)
     {
+        // Both use the game's Player Search, so a search pauses for an invite.
+        search.Hold = inviter.IsRunning;
         search.Update();
-        inviter.Update();
+        inviter.Update(search.IsFree);
 
         // An invite pauses the messages, because both use the chat box. They go on once it is done.
         if (!inviter.IsRunning)

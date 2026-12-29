@@ -47,7 +47,7 @@ You can send messages during a search, and while a batch is still going out: a m
 2. If the invite expired, choose it again. If they cannot find it, choose **Send How to accept the invite**.
 3. When they join, press **Welcome in FC chat** above the list. This also marks them as recruited.
 
-They must be online and from your home world, your FC rank must be allowed to invite, and your game must be in English. Invites have to wait while a search runs. You can invite while a batch of messages is being sent: the batch pauses for the invite and then goes on by itself. If the invite does not work, invite them yourself in the game within 3 minutes, and Recruiter still marks them and sends the instructions.
+They must be online and from your home world, your FC rank must be allowed to invite, and your game must be in English. You can invite while a search runs or a batch of messages is being sent: they pause for the invite and then go on by themselves. If the invite does not work, invite them yourself in the game within 3 minutes, and Recruiter still marks them and sends the instructions.
 
 ### When someone says no or goes quiet
 

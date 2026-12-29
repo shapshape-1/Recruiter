@@ -29,7 +29,7 @@ public sealed class MessagePanel(
 
     public bool IsBusy => search.IsRunning || IsSending;
 
-    /// <summary>Messages do not have to wait for a search. Invites do, because they use the game's search too.</summary>
+    /// <summary>Neither has to wait for a player search, which pauses for an invite.</summary>
     public bool IsSending => sender.IsSending || inviter.IsRunning;
 
     /// <summary>Opens the editor for a script, or for one of the <see cref="SpecialScripts"/>.</summary>

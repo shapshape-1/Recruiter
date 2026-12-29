@@ -22,6 +22,7 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
     private enum Step
     {
         Idle,
+        WaitingForSearch,
         Searching,
         WaitingForMenu,
         WaitingForPrompt,
@@ -34,6 +35,8 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
     private const uint PlayerListNode = 14;
     private const int MenuHeaderValues = 8;
 
+    // Longer than one step of a player search can take.
+    private static readonly TimeSpan PauseTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan MenuTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan PromptTimeout = TimeSpan.FromSeconds(5);
@@ -99,8 +102,7 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
             return;
         }
 
-        var proxy = InfoProxySearch.Instance();
-        if (proxy == null || Visible("SelectYesno") != null)
+        if (Visible("SelectYesno") != null)
         {
             Status = "The game is asking you a Yes/No question. Answer it first, then try again.";
             return;
@@ -111,6 +113,25 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
         byHand = null;
         contentId = 0;
         lastCount = 0;
+        Go(Step.WaitingForSearch, PauseTimeout, $"Inviting {target.Name} as soon as the player search pauses...");
+    }
+
+    private void LookUp(Prospect target)
+    {
+        // Waiting for the search can take a while, so this may have changed.
+        var proxy = InfoProxySearch.Instance();
+        if (proxy == null || Visible("SelectYesno") != null || Plugin.Condition[ConditionFlag.BoundByDuty] || Plugin.Condition[ConditionFlag.BetweenAreas])
+        {
+            Stop($"The game is busy, so {target.Name} was not invited. Try again in a moment.");
+            return;
+        }
+
+        if (history.IsDoNotContact(target.Key))
+        {
+            Stop($"{target.Name} is marked do not contact.");
+            return;
+        }
+
         proxy->ClearData();
         GameChat.Send(NameSearch.Command(target.Name));
         Go(Step.Searching, SearchTimeout, $"Looking up {target.Name}...");
@@ -132,7 +153,8 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
         Status = reason;
     }
 
-    public void Update()
+    /// <param name="searchIsFree">Whether the game's Player Search can be used now.</param>
+    public void Update(bool searchIsFree)
     {
         if (!IsRunning || player == null)
             return;
@@ -140,10 +162,11 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
         if (DateTime.UtcNow >= deadline)
         {
             // Not for someone who was not found: there is nobody to right-click.
-            if (step != Step.Searching)
+            if (step is not (Step.Searching or Step.WaitingForSearch))
                 WaitForHand(player);
             Stop(step switch
             {
+                Step.WaitingForSearch => $"The player search did not pause in time. {player.Name} was not invited.",
                 Step.Searching => $"{player.Name} was not found. They may be offline. No invite was sent.",
                 Step.WaitingForMenu => $"The menu for {player.Name} did not open. No invite was sent.",
                 _ => $"The invite prompt for {player.Name} did not appear. No invite was sent.",
@@ -153,6 +176,10 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
 
         switch (step)
         {
+            case Step.WaitingForSearch:
+                if (searchIsFree)
+                    LookUp(player);
+                break;
             case Step.Searching:
                 FindPlayer(player);
                 break;
