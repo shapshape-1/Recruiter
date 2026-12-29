@@ -857,6 +857,28 @@ public class TalkingTests
     }
 
     [Fact]
+    public void Quiet_players_who_can_still_join_are_followed_up_with_last()
+    {
+        foreach (var key in new[] { "Quiet Q@Odin", "Closed C@Odin", "Talk T@Odin" })
+            history.Record(key, ContactStatus.Contacted, "hi", Now.AddDays(-2), "Short");
+        history.CloseTalk("Closed C@Odin");
+        history.RecordReply("Talk T@Odin", "hi", Now.AddDays(-1));
+        history.MarkAnswered("Talk T@Odin");
+        var quiet = Prospect.FromKey("Quiet Q@Odin");
+        bool Due(Prospect p) => ProspectList.IsFollowUp(p, history, Now);
+
+        Assert.True(Due(quiet));
+        Assert.False(Due(quiet with { CompanyTag = "ABC" }));
+        Assert.False(Due(quiet with { IsTrial = true }));
+        Assert.False(Due(Prospect.FromKey("Closed C@Odin")));
+        Assert.False(Due(Prospect.FromKey("Talk T@Odin")));
+        Assert.Equal(["Talk T", "Quiet Q"], ProspectList.ByConversation([quiet, Prospect.FromKey("Talk T@Odin")], history, Now).Select(p => p.Name));
+
+        // Someone who is not online is not listed for this.
+        Assert.Equal(["Talk T"], ProspectList.Build([], _ => true, history, Now).Select(p => p.Name));
+    }
+
+    [Fact]
     public void Longest_wait_comes_first_then_the_newest_conversation()
     {
         void Reply(string key, int hour, bool answered)
@@ -871,7 +893,7 @@ public class TalkingTests
         Reply("New Done@Odin", 4, true);
         Reply("New Wait@Odin", 3, false);
         Reply("Old Wait@Odin", 2, false);
-        var shown = ProspectList.ByConversation(ProspectList.Build([], _ => false, history, Now), history);
+        var shown = ProspectList.ByConversation(ProspectList.Build([], _ => false, history, Now), history, Now);
         Assert.Equal(["Old Wait", "New Wait", "New Done", "Old Done"], shown.Select(p => p.Name));
     }
 }

@@ -146,9 +146,9 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
         record.Waiting = false;
     }
 
-    /// <summary>They got a script a day or more ago, never replied, and were not reminded yet.</summary>
+    /// <summary>They got a script a day or more ago, never replied, and were not reminded or closed yet.</summary>
     public bool IsFollowUpDue(string key, DateTime utcNow) =>
-        records.TryGetValue(key, out var r) && r is { Status: ContactStatus.Contacted, DoNotContact: false, LastReplyUtc: null }
+        records.TryGetValue(key, out var r) && r is { Status: ContactStatus.Contacted, DoNotContact: false, Closed: false, LastReplyUtc: null }
         && r.Script.Length > 0 && !r.SentScripts.Contains(SpecialScripts.FollowUp)
         && utcNow - r.LastContactUtc >= FollowUpAfter && utcNow - r.LastContactUtc <= FollowUpUntil;
 

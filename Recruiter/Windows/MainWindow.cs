@@ -104,7 +104,7 @@ public sealed class MainWindow : Window
     private void ShowPlayer(string key)
     {
         IsOpen = true;
-        var isTalking = history.IsTalking(key, DateTime.UtcNow);
+        var isTalking = history.IsTalking(key, DateTime.UtcNow) || search.Results.Exists(p => p.Key == key && IsFollowUp(p));
         openTab = isTalking;
         (isTalking ? talkSelection : playerSelection).SelectOnly(key);
     }
@@ -119,29 +119,30 @@ public sealed class MainWindow : Window
 
         DrawSearchBar();
         var now = DateTime.UtcNow;
-        var everyone = ProspectList.Build(search.Results, IsVisible, history, now);
-        var talks = everyone.FindAll(p => history.IsTalking(p.Key, now));
-        // Someone who answers or is answered while the user types changes tabs, so go along with them.
-        if (typingTo != null && history.IsTalking(typingTo, now) != talking)
+        var everyone = ProspectList.Build(search.Results, p => IsVisible(p) || IsFollowUp(p), history, now);
+        var talks = everyone.FindAll(p => history.IsTalking(p.Key, now) || IsFollowUp(p));
+
+        // Someone who answers while the user types changes tabs, so go along with them.
+        if (typingTo != null && !talking && talks.Exists(p => p.Key == typingTo))
         {
             ShowPlayer(typingTo);
             focusBox = true;
         }
 
         typingTo = null;
-        DrawTabs(everyone.Count - talks.Count, talks.Count);
+        DrawTabs(everyone.Count - talks.Count, talks.Count, talks.Count(IsFollowUp));
         DrawFilters();
         ImGui.Separator();
 
         // Someone who just replied or was invited is on the other tab now.
-        if (following != null && history.IsTalking(following.Key, now) != talking)
+        if (following != null && talks.Exists(p => p.Key == following.Key) != talking)
             following = null;
 
         var players = everyone.Except(talks);
         var sorted = ProspectSort.Sort(players, sortColumn, sortDescending,
             p => Describe(p).Label, p => history.Find(p.Key)?.LastReply ?? string.Empty,
             p => ProspectScore.Of(p, HomeWorld));
-        var visible = talking ? ProspectList.ByConversation(talks, history) : ProspectList.Prioritize(sorted, history);
+        var visible = talking ? ProspectList.ByConversation(talks, history, now) : ProspectList.Prioritize(sorted, history);
         var keys = visible.Select(p => p.Key).ToList();
         selection.Prune(keys);
 
@@ -168,7 +169,7 @@ public sealed class MainWindow : Window
         DrawFooter();
     }
 
-    private void DrawTabs(int playerCount, int talkCount)
+    private void DrawTabs(int playerCount, int talkCount, int followUps)
     {
         using var tabs = ImRaii.TabBar("lists");
         if (!tabs)
@@ -185,7 +186,11 @@ public sealed class MainWindow : Window
         }
 
         var waiting = history.WaitingCount;
-        var label = waiting > 0 ? $"Talking ({talkCount}), {waiting} to answer" : $"Talking ({talkCount})";
+        var label = $"Talking ({talkCount})";
+        if (waiting > 0)
+            label += $", {waiting} to answer";
+        if (followUps > 0)
+            label += $", {followUps} to follow up";
         var flash = Theme.Lavender with { W = TabAlpha() };
         using (ImRaii.PushColor(ImGuiCol.Tab, flash, waiting > 0))
         using (ImRaii.PushColor(ImGuiCol.TabHovered, flash with { W = 0.85f }, waiting > 0))
@@ -219,6 +224,10 @@ public sealed class MainWindow : Window
         && !(hideInCompany && p.CompanyTag.Length > 0)
         && !(homeWorldOnly && p.World != HomeWorld);
 
+    /// <summary>These are on the Talking tab, whatever the filters hide. Emptying the message turns it off.</summary>
+    private bool IsFollowUp(Prospect p) =>
+        config.FollowUpText.Trim().Length > 0 && ProspectList.IsFollowUp(p, history, DateTime.UtcNow);
+
     private (string Label, Vector4 Color) Describe(Prospect player)
     {
         var record = history.Find(player.Key);
@@ -231,7 +240,7 @@ public sealed class MainWindow : Window
         if (history.NeedsWelcome(player.Key, DateTime.UtcNow))
             return ("Joined! Welcome them", Theme.Blue);
         if (history.IsFollowUpDue(player.Key, DateTime.UtcNow))
-            return ("Yes, follow up?", Theme.Amber);
+            return (talking ? "Follow up?" : "Yes, follow up?", Theme.Amber);
         if (talking && record is { Status: ContactStatus.Contacted })
             return ("Their turn", ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
         return record?.Status switch
@@ -492,7 +501,7 @@ public sealed class MainWindow : Window
         messages.DrawItems([player]);
         DrawEditMenu();
         ImGui.Separator();
-        if (record != null && history.IsTalking(player.Key, DateTime.UtcNow) && ImGui.MenuItem("Done talking"))
+        if (record != null && (history.IsTalking(player.Key, DateTime.UtcNow) || IsFollowUp(player)) && ImGui.MenuItem("Done talking"))
             Change([player], p => history.CloseTalk(p.Key));
         if ((record == null || record.Status == ContactStatus.Unconfirmed) && ImGui.MenuItem("Mark as contacted"))
             Change([player], MarkContacted);
@@ -521,7 +530,7 @@ public sealed class MainWindow : Window
         DrawEditMenu();
         ImGui.Separator();
         var now = DateTime.UtcNow;
-        var open = players.FindAll(p => history.IsTalking(p.Key, now));
+        var open = players.FindAll(p => history.IsTalking(p.Key, now) || IsFollowUp(p));
         if (open.Count > 0 && ImGui.MenuItem($"Done talking ({open.Count})"))
             Change(open, p => history.CloseTalk(p.Key));
         var fresh = players.FindAll(p => history.Find(p.Key) is null or { Status: ContactStatus.Unconfirmed });

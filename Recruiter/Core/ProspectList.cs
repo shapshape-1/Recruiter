@@ -28,9 +28,16 @@ public static class ProspectList
     public static List<Prospect> Prioritize(IEnumerable<Prospect> sorted, ContactHistory history) =>
         sorted.OrderBy(p => history.IsDoNotContact(p.Key) ? 3 : history.WasContacted(p.Key) ? 2 : p.IsTrial ? 1 : 0).ToList();
 
-    /// <summary>Conversations: whoever waits for an answer first, longest wait on top, then the most recent ones.</summary>
-    public static List<Prospect> ByConversation(IEnumerable<Prospect> players, ContactHistory history) =>
-        players.OrderBy(p => history.IsWaiting(p.Key) ? 0 : 1)
+    /// <summary>Someone who went quiet and could still join. Only useful for players who are online.</summary>
+    public static bool IsFollowUp(Prospect player, ContactHistory history, DateTime utcNow) =>
+        player is { IsTrial: false, CompanyTag.Length: 0 } && history.IsFollowUpDue(player.Key, utcNow);
+
+    /// <summary>
+    /// Conversations: whoever waits for an answer first, longest wait on top, then the most recent ones, then
+    /// players to follow up with.
+    /// </summary>
+    public static List<Prospect> ByConversation(IEnumerable<Prospect> players, ContactHistory history, DateTime utcNow) =>
+        players.OrderBy(p => history.IsWaiting(p.Key) ? 0 : history.IsFollowUpDue(p.Key, utcNow) ? 2 : 1)
             .ThenBy(p => history.IsWaiting(p.Key) ? history.Find(p.Key)!.LastReplyUtc!.Value.Ticks : -history.LastActivity(p.Key).Ticks)
             .ThenBy(p => p.Key, StringComparer.Ordinal).ToList();
 
