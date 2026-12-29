@@ -8,13 +8,14 @@ public static class ProspectList
 {
     /// <summary>
     /// The players to show: search results that pass the filters, plus everyone the user is talking with.
-    /// Those ignore the filters and need no search, so an answer is never hidden.
+    /// Those ignore the filters and need no search, so an answer is never hidden. Members who are not in a
+    /// conversation are left out: there is nobody left to recruit.
     /// </summary>
     public static List<Prospect> Build(
         IReadOnlyCollection<Prospect> results, Func<Prospect, bool> passesFilters, ContactHistory history, DateTime utcNow)
     {
         var talking = history.Talking(utcNow).ToHashSet();
-        var shown = results.Where(p => talking.Contains(p.Key) || passesFilters(p)).ToList();
+        var shown = results.Where(p => talking.Contains(p.Key) || (history.Find(p.Key)?.Status != ContactStatus.Joined && passesFilters(p))).ToList();
         talking.ExceptWith(shown.Select(p => p.Key));
         shown.AddRange(talking.Select(Prospect.FromKey));
         return shown;

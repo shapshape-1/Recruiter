@@ -995,6 +995,22 @@ public class TalkingTests
     }
 
     [Fact]
+    public void New_members_never_go_back_to_the_players()
+    {
+        Prospect[] results = [Prospect.FromKey("A A@Odin"), Prospect.FromKey("B B@Odin")];
+        history.Record("A A@Odin", ContactStatus.Invited, "", Now);
+        history.MarkJoined("A A@Odin", Now);
+        string Shown(int days) => string.Join(",", ProspectList.Build(results, _ => true, history, Now.AddDays(days)).Select(p => p.Name));
+
+        Assert.Equal("A A,B B", Shown(0));
+        Assert.Equal("B B", Shown(8));
+        history.CloseTalk("A A@Odin");
+        Assert.Equal("B B", Shown(0));
+        history.RecordReply("A A@Odin", "where is the house?", Now);
+        Assert.Equal("A A,B B", Shown(0));
+    }
+
+    [Fact]
     public void Longest_wait_comes_first_then_the_newest_conversation()
     {
         void Reply(string key, int hour, bool answered)
