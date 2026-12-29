@@ -52,7 +52,7 @@ public static class Guide
         ("Recommended response", Recommended),
         ("Write another response", Rewrite),
         ("Saved answers", SavedAnswers),
-        ("Send ...", "Sends that message right away. Point at it first to read the whole message."),
+        ("Send ...", "Sends that message. Point at it first to read the whole message. If a batch is still being sent, a message to one person goes out next, and a message to a group goes after the batch."),
         ("Edit messages", "Change, add or delete your messages. Nothing is sent."),
         ("Mark as recruited", MarkJoined),
         ("Do not contact", DoNotContact),

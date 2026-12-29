@@ -104,8 +104,7 @@ public sealed class MessagePanel(
         // Invited players and members are skipped in a group, but can still be messaged one by one.
         var to = players.FindAll(p => !history.IsDoNotContact(p.Key) && !(players.Count > 1 && history.IsSettled(p.Key) && id != SpecialScripts.HowToAccept) && !(script?.OnlyNew == true && history.WasContacted(p.Key))
             && (id != SpecialScripts.Goodbye || history.WasContacted(p.Key)));
-        var problem = IsSending ? "wait until the current message or invite is done"
-            : TextOf(id).Trim().Length == 0 ? "this message is empty"
+        var problem = TextOf(id).Trim().Length == 0 ? "this message is empty"
             : to.Count == 0 ? "already contacted, invited, recruited, or marked do not contact"
             : string.Empty;
         return (to, problem);
@@ -116,10 +115,8 @@ public sealed class MessagePanel(
         FinishTitle();
         config.Save();
         inviter.ClearStatus();
-        sender.Send(to, config.Messages.Find(s => s.Id == id) ?? new MessageTemplate { Title = id, Text = TextOf(id) });
-        if (!sender.IsSending)
-            return;
-        Sent?.Invoke(to);
+        if (sender.Send(to, config.Messages.Find(s => s.Id == id) ?? new MessageTemplate { Title = id, Text = TextOf(id) }))
+            Sent?.Invoke(to);
     }
 
     private string TextOf(string id) => config.Messages.Find(s => s.Id == id)?.Text ?? id switch

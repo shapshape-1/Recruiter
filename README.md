@@ -39,7 +39,7 @@ If nobody is found, press Search in the game's own Player Search window, and tho
 3. When someone replies, they move to the **Talking** tab, which flashes until you answer.
 4. Click their name to read the conversation. Type in the box at the bottom and press **Enter** to answer.
 
-You can send messages during a search. Large batches make spam reports more likely.
+You can send messages during a search, and while a batch is still going out: a message to one person goes next, and a message to a group goes after the batch. Large batches make spam reports more likely.
 
 ### Invite people
 

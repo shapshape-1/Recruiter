@@ -251,12 +251,9 @@ public sealed partial class MainWindow : Window
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(Theme.Blue, $"{player.Name} joined your FC!");
         ImGui.SameLine();
-        using (ImRaii.Disabled(messages.IsSending))
-        {
-            if (ImGui.Button("Welcome in FC chat"))
-                Welcome(player);
-            Explain(Guide.Welcome);
-        }
+        if (ImGui.Button("Welcome in FC chat"))
+            Welcome(player);
+        Explain(Guide.Welcome);
 
         ImGui.SameLine();
         if (ImGui.Button("Skip"))
@@ -882,7 +879,6 @@ public sealed partial class MainWindow : Window
 
         var invited = record?.Status is ContactStatus.Invited or ContactStatus.Joined;
         problem = !invited ? "not invited yet"
-            : messages.IsSending ? "wait until the current message or invite is done"
             : record!.DoNotContact ? "marked do not contact"
             : config.WelcomeText.Trim().Length == 0 ? "the message is empty"
             : string.Empty;
@@ -977,7 +973,7 @@ public sealed partial class MainWindow : Window
         typed[player.Key] = text;
         if (text.Trim().Length == 0)
             offered.Remove(player.Key);
-        if (!enter || inviter.IsRunning || text.Trim().Length == 0)
+        if (!enter || text.Trim().Length == 0)
             return;
         inviter.ClearStatus();
         var title = !offered.TryGetValue(player.Key, out var from) ? string.Empty

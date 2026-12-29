@@ -14,45 +14,67 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(4);
 
-    private readonly Queue<Tell> queue = new();
+    private readonly SendQueue queue = new();
     private Tell? pending;
     private readonly List<string> unconfirmed = [];
     private DateTime nextSend;
 
-    private sealed record Tell(Prospect Player, string Command, string Script, string Id, bool ToCompany = false, bool Typed = false);
-
     public bool IsSending => pending != null || queue.Count > 0;
     public string Status { get; private set; } = string.Empty;
 
-    public void Send(IReadOnlyList<Prospect> players, MessageTemplate script)
+    /// <summary>
+    /// Sends a saved message. While others are still going out, one for a single player or a goodbye goes next, and one for a group
+    /// goes after them.
+    /// </summary>
+    /// <returns>False when nothing is sent. <see cref="Status"/> says why.</returns>
+    public bool Send(IReadOnlyList<Prospect> players, MessageTemplate script)
     {
-        if (IsSending)
-            return;
-
         // Build every line first, so a message that is too long stops the batch before anything goes out.
         var lines = new List<Tell>();
+        var alreadyWaiting = false;
         foreach (var player in players)
         {
             if (history.IsDoNotContact(player.Key))
                 continue;
             if (script.OnlyNew && history.WasContacted(player.Key))
                 continue;
+            if (queue.Has(player.Key, script.Title) || (pending is { } sent && sent.Player.Key == player.Key && sent.Script == script.Title))
+            {
+                alreadyWaiting = true;
+                continue;
+            }
+
             var toCompany = WelcomePost.Is(script);
             if (toCompany && history.Find(player.Key)?.Status != ContactStatus.Joined)
                 continue;
             if (!TryPrepare(player, script.Text, out var command, out var error, toCompany))
             {
                 Status = error;
-                return;
+                return false;
             }
 
-            lines.Add(new Tell(player, command, script.Title, script.Id, toCompany));
+            lines.Add(new Tell(player, command, script.Title, script.Id) { ToCompany = toCompany, OnlyNew = script.OnlyNew, First = players.Count == 1 || script.Title == SpecialScripts.Goodbye });
         }
 
-        foreach (var line in lines)
-            queue.Enqueue(line);
         if (lines.Count == 0)
-            Status = "Nothing was sent. They were already contacted, are marked Do not contact, or have not joined yet.";
+        {
+            Status = alreadyWaiting ? "That message is already waiting to go out."
+                : "Nothing was sent. They were already contacted, are marked Do not contact, or have not joined yet.";
+            return false;
+        }
+
+        if (IsSending)
+            Status = lines[0].First ? (lines.Count == 1 ? $"Your message to {lines[0].Player.Name} goes out next." : $"{lines.Count} messages go out next.") : $"{lines.Count} more messages go out after the ones before them.";
+        StartIfIdle();
+        lines.ForEach(queue.Add);
+        return true;
+    }
+
+    /// <summary>Sends right away when nothing else is going out. Otherwise the time between messages stays.</summary>
+    private void StartIfIdle()
+    {
+        if (IsSending)
+            return;
         unconfirmed.Clear();
         nextSend = DateTime.UtcNow;
     }
@@ -77,16 +99,8 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
             return false;
         }
 
-        if (!IsSending)
-        {
-            unconfirmed.Clear();
-            nextSend = DateTime.UtcNow;
-        }
-
-        var waiting = queue.ToList();
-        waiting.Insert(waiting.TakeWhile(t => t.Typed).Count(), new Tell(player, command, title, string.Empty, Typed: true));
-        queue.Clear();
-        waiting.ForEach(queue.Enqueue);
+        StartIfIdle();
+        queue.Add(new Tell(player, command, title, string.Empty) { First = true });
         Status = $"Your message to {player.Name} goes out next.";
         return true;
     }
@@ -108,11 +122,7 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
         if (!IsSending)
             unconfirmed.Clear();
 
-        // A batch that was paused for the invite may still have an opening message for them.
-        var waiting = queue.Where(t => t.Typed || t.Player.Key != player.Key).ToList();
-        queue.Clear();
-        queue.Enqueue(new Tell(player, command, SpecialScripts.Recruit, string.Empty));
-        waiting.ForEach(queue.Enqueue);
+        queue.AddInvite(new Tell(player, command, SpecialScripts.Recruit, string.Empty) { First = true });
         var soon = DateTime.UtcNow.AddSeconds(1);
         if (nextSend < soon)
             nextSend = soon;
@@ -133,23 +143,17 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
             return;
 
         SettlePending();
-        if (queue.Count == 0)
-        {
-            Status = unconfirmed.Count == 0 ? "Done." : $"Done, but these may not have arrived: {string.Join(", ", unconfirmed)}.";
-            return;
-        }
-
-        if (Plugin.Condition[ConditionFlag.BoundByDuty] || Plugin.Condition[ConditionFlag.BetweenAreas])
+        if (queue.Count > 0 && (Plugin.Condition[ConditionFlag.BoundByDuty] || Plugin.Condition[ConditionFlag.BetweenAreas]))
         {
             Stop("Stopped: tells cannot be sent during a duty or while changing areas.");
             return;
         }
 
-        var next = queue.Dequeue();
-
-        // A long batch takes a while, so they may have been marked since it started.
-        if (history.IsDoNotContact(next.Player.Key))
+        if (queue.Next(history) is not { } next)
+        {
+            Status = unconfirmed.Count == 0 ? "Done." : $"Done, but these may not have arrived: {string.Join(", ", unconfirmed)}.";
             return;
+        }
 
         if (!history.WasContacted(next.Player.Key))
         {

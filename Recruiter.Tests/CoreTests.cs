@@ -269,6 +269,32 @@ public class ReplyTests
     }
 
     [Fact]
+    public void A_message_to_one_person_goes_before_the_rest_of_a_batch()
+    {
+        var history = Contacted("Bye A@Odin");
+        var queue = new SendQueue();
+        Tell To(string name, string script, bool first = false, bool onlyNew = false) =>
+            new(Prospect.FromKey($"{name}@Odin"), "", script, "") { First = first, OnlyNew = onlyNew };
+        foreach (var name in new[] { "A A", "Bye A", "B B", "C C", "D D" })
+            queue.Add(To(name, "Intro"));
+        queue.Add(To("A A", "Other intro", onlyNew: true));
+        Assert.True(queue.Has("B B@Odin", "Intro"));
+        queue.Add(To("X X", "", first: true));
+        queue.Add(To("Bye A", SpecialScripts.Goodbye, first: true));
+        queue.AddInvite(To("C C", SpecialScripts.Recruit, first: true));
+
+        // Marked right after the goodbye was chosen, which must still go out. Others who are marked get nothing.
+        history.SetDoNotContact("Bye A@Odin", true, Now);
+        history.SetDoNotContact("D D@Odin", true, Now);
+        history.Record("A A@Odin", ContactStatus.Contacted, "", Now);
+        var sent = new List<string>();
+        while (queue.Next(history) is { } next)
+            sent.Add($"{next.Player.Name}: {next.Script}");
+        Assert.Equal([$"C C: {SpecialScripts.Recruit}", "X X: ", $"Bye A: {SpecialScripts.Goodbye}", "A A: Intro", "B B: Intro"], sent);
+        Assert.Equal(0, queue.Count);
+    }
+
+    [Fact]
     public void People_who_cannot_join_are_blocked_without_counting_as_contacted()
     {
         var blocks = new Dictionary<string, bool>();

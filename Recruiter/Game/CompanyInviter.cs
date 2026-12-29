@@ -116,7 +116,12 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
         Go(Step.Searching, SearchTimeout, $"Looking up {target.Name}...");
     }
 
-    public void ClearStatus() => Status = string.Empty;
+    /// <summary>Takes the last result off the screen. While an invite is running, its progress stays.</summary>
+    public void ClearStatus()
+    {
+        if (!IsRunning)
+            Status = string.Empty;
+    }
 
     public void Stop(string reason)
     {
