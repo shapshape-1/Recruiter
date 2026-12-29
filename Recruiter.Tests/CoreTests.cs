@@ -225,6 +225,12 @@ public class ReplyTests
             Prospect.FromKey("C C@Odin") with { Activity = PlayerActivity.Online },
         ];
         Assert.Equal(["B B", "C C", "A A"], ProspectList.Prioritize(players, history).Select(p => p.Name));
+
+        // Free trial players go below everyone, unless they are waiting too.
+        var withTrials = players.Select(p => p.Name == "C C" ? p : p with { IsTrial = true });
+        Assert.Equal(["B B", "C C", "A A"], ProspectList.Prioritize(withTrials, history).Select(p => p.Name));
+        var trialFirst = players.Select(p => p with { IsTrial = p.Name == "C C" });
+        Assert.Equal(["B B", "A A", "C C"], ProspectList.Prioritize(trialFirst, history).Select(p => p.Name));
     }
 
     [Fact]
@@ -433,8 +439,11 @@ public class WorkflowTests
 
         var shown = ProspectList.Build([], _ => false, history, Now);
         Assert.Equal(SpecialScripts.Welcome, Next([.. shown])!.Script!.Title);
+        Assert.True(WelcomePost.Is(Next([.. shown])!.Script!));
+        Assert.Equal(Workflow.Welcome, Workflow.Current(history.Find("A A@Odin"), options.Scripts, options.Answers));
         history.RecordAttempt("A A@Odin", SpecialScripts.Welcome);
         Assert.Null(Next([.. shown]));
+        Assert.Equal(Workflow.Finished, Workflow.Current(history.Find("A A@Odin"), options.Scripts, options.Answers));
     }
 
     [Fact]
@@ -898,5 +907,25 @@ public class AiExampleTests
         Assert.Equal("Recruiter.AiExample", typeof(AiExample).FullName);
         Type[] others = [typeof(MessageTemplate), typeof(ContactRecord), typeof(ChatLine), typeof(QuickAnswer), typeof(Scoreboard)];
         Assert.All(others, t => Assert.Equal("Recruiter.Core", t.Namespace));
+    }
+}
+
+public class WelcomeTests
+{
+    [Fact]
+    public void Goes_to_company_chat_with_the_discord_from_the_faq()
+    {
+        var text = WelcomePost.Create("Q: Discord?\nA: Yes! https://discord.gg/AbC123x is ours.");
+        Assert.EndsWith(": discord.gg/AbC123x", text);
+        Assert.True(TellBuilder.TryBuild(text, "Tataru Taru", "Odin", out var line, out _, true));
+        Assert.StartsWith("/fc Everyone say hi to Tataru!", line);
+        Assert.DoesNotContain("Discord", WelcomePost.Create("no link"));
+    }
+
+    [Fact]
+    public void A_script_with_the_same_name_stays_private()
+    {
+        Assert.False(WelcomePost.Is(new() { Id = "x", Title = SpecialScripts.Welcome }));
+        Assert.Equal("Welcome 2", Workflow.UniqueTitle([], "Welcome"));
     }
 }

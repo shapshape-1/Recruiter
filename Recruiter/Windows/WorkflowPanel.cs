@@ -93,6 +93,7 @@ public sealed class WorkflowPanel(
         var choice = picked ?? current switch
         {
             Workflow.Recruit => SpecialScripts.Recruit,
+            Workflow.Welcome => SpecialScripts.Welcome,
             Workflow.Finished or Workflow.AwaitingReply or Workflow.NeedsAnswer => string.Empty,
             _ => nextUp.PickFor(current)?.Id ?? string.Empty,
         };
@@ -120,8 +121,15 @@ public sealed class WorkflowPanel(
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(StepColor(current == Workflow.Recruit, done), $"{steps.Count + 1}.");
         ImGui.SameLine(0, NumberGap);
-        DrawSpecial(SpecialScripts.Recruit, $"Recruit{(done ? " (done)" : string.Empty)}", choice, StepColor(current == Workflow.Recruit, done), "Always the last step. Sends the Free Company invite and this message.");
+        DrawSpecial(SpecialScripts.Recruit, $"Recruit{(done ? " (done)" : string.Empty)}", choice, StepColor(current == Workflow.Recruit, done), "Sends the Free Company invite and this message. Always comes after your own steps.");
         DropTarget(steps.Count + 1);
+        Arrow(right, 190 * ImGuiHelpers.GlobalScale);
+        var welcomed = record?.SentScripts.Contains(SpecialScripts.Welcome) == true;
+        var welcomeColor = StepColor(current == Workflow.Welcome, welcomed);
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(welcomeColor, $"{steps.Count + 2}.");
+        ImGui.SameLine(0, NumberGap);
+        DrawSpecial(SpecialScripts.Welcome, $"Welcome{(welcomed ? " (done)" : string.Empty)}", choice, welcomeColor, "Once they joined, this welcomes them in Free Company chat, where everyone can see it.");
         ImGui.SameLine(0, StepGap);
         if (ImGui.SmallButton("+ Step"))
             change = () => Add(steps.Count + 1);
@@ -134,8 +142,6 @@ public sealed class WorkflowPanel(
         DropTarget(0);
         ImGui.SameLine();
         DrawSpecial(SpecialScripts.FollowUp, "Follow-up", choice, Idle, "Offered once, a day after a message nobody answered.");
-        ImGui.SameLine();
-        DrawSpecial(SpecialScripts.Welcome, "Welcome", choice, Idle, "Offered when an invited player joins.");
         foreach (var script in config.Messages.Where(m => m.Step == 0))
         {
             ImGui.SameLine();
@@ -213,7 +219,7 @@ public sealed class WorkflowPanel(
         var (to, problem) = Check(id);
         using (ImRaii.Disabled(problem.Length > 0))
         {
-            if (ImGui.MenuItem(problem.Length > 0 ? $"Send ({problem})" : $"Send to {Audience(to)}"))
+            if (ImGui.MenuItem(problem.Length > 0 ? $"Send ({problem})" : id == SpecialScripts.Welcome ? $"Welcome {Audience(to)} in FC chat" : $"Send to {Audience(to)}"))
                 Send(id, to);
         }
     }
@@ -225,7 +231,7 @@ public sealed class WorkflowPanel(
         using (ImRaii.Disabled(problem.Length > 0))
         using (ImRaii.PushColor(ImGuiCol.Button, (choice == SpecialScripts.Recruit ? Theme.Blue : Theme.Green) with { W = 0.45f }))
         {
-            if (ImGui.Button($"{(problem.Length > 0 ? "Send" : $"Send {name} to {Audience(to)}")}###send", new Vector2(-1, ImGui.GetFrameHeight() * 1.4f)))
+            if (ImGui.Button($"{(problem.Length > 0 ? "Send" : choice == SpecialScripts.Welcome ? $"Welcome {Audience(to)} in FC chat" : $"Send {name} to {Audience(to)}")}###send", new Vector2(-1, ImGui.GetFrameHeight() * 1.4f)))
                 Send(choice, to);
         }
 
@@ -242,10 +248,13 @@ public sealed class WorkflowPanel(
             return ([], recipients.Count == 0 ? "select a player first" : "pick a message first");
         var script = config.Messages.Find(s => s.Id == id);
         var to = recipients.FindAll(p => !history.IsDoNotContact(p.Key) && !(script?.OnlyNew == true && history.WasContacted(p.Key)));
+        if (id == SpecialScripts.Welcome)
+            to.RemoveAll(p => history.Find(p.Key)?.Status != ContactStatus.Joined);
         var problem = recipients.Count == 0 ? "select a player first"
             : nextUp.IsBusy ? "wait until the current search or message is done"
             : id == SpecialScripts.Recruit ? recipients.Count > 1 ? "invites go to one player at a time" : string.Empty
             : TextOf(id).Trim().Length == 0 ? "this message is empty"
+            : to.Count == 0 && id == SpecialScripts.Welcome ? "they have not joined yet. If they have, right-click them in the list and mark them as joined"
             : to.Count == 0 ? "already contacted, or marked do not contact"
             : string.Empty;
         return (id == SpecialScripts.Recruit ? recipients : to, problem);
@@ -423,7 +432,7 @@ public sealed class WorkflowPanel(
             {
                 SpecialScripts.Recruit => "Recruit: sent right after the Free Company invite",
                 SpecialScripts.FollowUp => "Follow-up: offered once, a day after a message nobody answered. Empty turns it off.",
-                _ => "Welcome: offered when an invited player joins. Empty turns it off.",
+                _ => "Welcome: goes to Free Company chat once a player joins. Empty turns it off.",
             });
         }
 

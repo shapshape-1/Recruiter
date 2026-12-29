@@ -165,8 +165,7 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
     public IEnumerable<string> NeedingWelcome(DateTime utcNow) => records.Where(r => NeedsWelcome(r.Value, utcNow)).Select(r => r.Key);
 
     private static bool NeedsWelcome(ContactRecord r, DateTime utcNow) =>
-        r is { Status: ContactStatus.Joined, DoNotContact: false } && utcNow - r.JoinedUtc <= WelcomeUntil
-        && !r.SentScripts.Contains(SpecialScripts.Welcome);
+        WelcomePost.IsNeeded(r) && utcNow - r.JoinedUtc <= WelcomeUntil;
 
     /// <summary>Fills in what version 2 did not save, so old contacts count and scripts are not repeated.</summary>
     public void UpgradeRecords(IReadOnlyDictionary<string, string> renamed, IReadOnlyList<MessageTemplate> scripts)

@@ -29,7 +29,7 @@ The big button at the top suggests one thing at a time: answer a reply, recruit 
 
 ### Workflow
 
-Below it, the workflow shows where the player is: **Message 1** or **Message 2**, then **More Info**, then **Recruit**. Scripts on the same step are versions of one message. They take turns, so the scoreboard can show which gets more replies, and picking one uses it for the next message. Pick any message and press **Send** to send it to the selected players. Right-click a message to edit, send, compare or delete it, and drag it to change the order. **+ Step** adds a step. Messages outside the workflow, **Follow-up** and **Welcome** are on the line below.
+Below it, the workflow shows where the player is: **Message 1** or **Message 2**, then **More Info**, then **Recruit**, then **Welcome**, which greets them in Free Company chat once they joined. Scripts on the same step are versions of one message. They take turns, so the scoreboard can show which gets more replies, and picking one uses it for the next message. Pick any message and press **Send** to send it to the selected players. Right-click a message to edit, send, compare or delete it, and drag it to change the order. **+ Step** adds a step. Messages outside the workflow and **Follow-up** are on the line below.
 
 After a message goes out, no step lights up until the player replies. If they say yes, **Recruit** lights up. If they want to hear more, the next step does. If they say anything else, the steps stay dark and a suggested reply opens below, to edit, send or skip.
 
@@ -41,7 +41,7 @@ Under **AI, answers and more**, the **AI replies** tab can write an answer to ea
 
 ### Also
 
-- **Fit** scores each player from 0 to 100: no Free Company, your home world, online, new, and your language. Free trial players get 0, because they cannot join. Hover over the number to see why.
+- **Fit** scores each player from 0 to 100: no Free Company, your home world, online, new, and your language. Free trial players get 0, because they cannot join. They are shown in red at the bottom of the list, unless they are waiting for an answer. Hover over the number to see why someone got their score.
 - Right-click a player and choose **Do not contact**, and nothing here will message or invite them.
 - Invited players are marked as joined when the game announces it, or once you open your Free Company member list. Right-click to do it by hand.
 - **Mini window** (or `/recruit mini`) shows the reply count and the Next Up button.

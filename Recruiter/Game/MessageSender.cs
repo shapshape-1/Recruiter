@@ -18,7 +18,7 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
     private readonly List<string> unconfirmed = [];
     private DateTime nextSend;
 
-    private sealed record Tell(Prospect Player, string Command, string Script, string Id);
+    private sealed record Tell(Prospect Player, string Command, string Script, string Id, bool ToCompany = false);
 
     public bool IsSending => pending != null || queue.Count > 0;
     public string Status { get; private set; } = string.Empty;
@@ -36,27 +36,30 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
                 continue;
             if (script.OnlyNew && history.WasContacted(player.Key))
                 continue;
-            if (!TryPrepare(player, script.Text, out var command, out var error))
+            var toCompany = WelcomePost.Is(script);
+            if (toCompany && history.Find(player.Key)?.Status != ContactStatus.Joined)
+                continue;
+            if (!TryPrepare(player, script.Text, out var command, out var error, toCompany))
             {
                 Status = error;
                 return;
             }
 
-            lines.Add(new Tell(player, command, script.Title, script.Id));
+            lines.Add(new Tell(player, command, script.Title, script.Id, toCompany));
         }
 
         foreach (var line in lines)
             queue.Enqueue(line);
         if (lines.Count == 0)
-            Status = "Nobody to message: they were already contacted or are marked do not contact.";
+            Status = "Nobody to message: they were already contacted, are marked do not contact, or have not joined yet.";
         unconfirmed.Clear();
         nextSend = DateTime.UtcNow;
     }
 
     /// <summary>Checks that a message can be sent to this player, without sending it.</summary>
-    public static bool TryPrepare(Prospect player, string template, out string command, out string error)
+    public static bool TryPrepare(Prospect player, string template, out string command, out string error, bool toCompany = false)
     {
-        if (!TellBuilder.TryBuild(template, player.Name, player.World, out command, out error))
+        if (!TellBuilder.TryBuild(template, player.Name, player.World, out command, out error, toCompany))
             return false;
         if (Sanitize(command) == command)
             return true;
@@ -116,14 +119,24 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
 
         pending = next;
         nextSend = DateTime.UtcNow + Interval;
-        Status = $"Messaging {next.Player.Name}... ({queue.Count} left)";
+        Status = $"{(next.ToCompany ? "Welcoming" : "Messaging")} {next.Player.Name}... ({queue.Count} left)";
         GameChat.Send(next.Command);
     }
 
     /// <summary>The game echoes a tell it accepted, which confirms the pending one.</summary>
     public void OnChatMessage(IHandleableChatMessage message)
     {
-        if (pending is not { } sent || message.LogKind != XivChatType.TellOutgoing)
+        if (pending is not { } sent)
+            return;
+        if (sent.ToCompany)
+        {
+            // Everyone in the Free Company sees it, but only our own line confirms it.
+            if (message.LogKind == XivChatType.FreeCompany && message.Sender.TextValue.Contains(Plugin.PlayerState.CharacterName, StringComparison.Ordinal))
+                pending = null;
+            return;
+        }
+
+        if (message.LogKind != XivChatType.TellOutgoing)
             return;
         if (!message.Sender.TextValue.Contains(sent.Player.Name, StringComparison.Ordinal))
             return;
@@ -137,7 +150,7 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
     {
         if (pending is not { } sent)
             return;
-        Plugin.Log.Warning("No outgoing tell was seen for {Player}", sent.Player.Key);
+        Plugin.Log.Warning("No outgoing message was seen for {Player}", sent.Player.Key);
         unconfirmed.Add(sent.Player.Name);
         pending = null;
     }

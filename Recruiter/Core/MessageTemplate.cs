@@ -76,8 +76,8 @@ public static class TellBuilder
         return string.Join(' ', printable.Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 
-    /// <summary>Builds the full /tell line, or explains why it cannot be sent.</summary>
-    public static bool TryBuild(string template, string name, string world, out string command, out string error)
+    /// <summary>Builds the full /tell line, or the /fc line for Free Company chat, or explains why it cannot be sent.</summary>
+    public static bool TryBuild(string template, string name, string world, out string command, out string error, bool toCompany = false)
     {
         command = string.Empty;
         error = string.Empty;
@@ -89,7 +89,7 @@ public static class TellBuilder
             return false;
         }
 
-        var line = $"/tell {name}@{world} {body}";
+        var line = toCompany ? $"/fc {body}" : $"/tell {name}@{world} {body}";
         var bytes = Encoding.UTF8.GetByteCount(line);
         if (bytes > MaxBytes)
         {

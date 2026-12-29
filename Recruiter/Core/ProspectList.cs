@@ -27,7 +27,7 @@ public static class ProspectList
     /// bottom, and keeps the order otherwise. Someone who replied stays at the top even when AFK.
     /// </summary>
     public static List<Prospect> Prioritize(IEnumerable<Prospect> sorted, ContactHistory history) =>
-        sorted.OrderBy(p => history.IsWaiting(p.Key) ? 0 : history.IsDoNotContact(p.Key) ? 3 : p.Activity == PlayerActivity.Afk ? 2 : 1).ToList();
+        sorted.OrderBy(p => history.IsWaiting(p.Key) ? 0 : p.IsTrial ? 4 : history.IsDoNotContact(p.Key) ? 3 : p.Activity == PlayerActivity.Afk ? 2 : 1).ToList();
 
     /// <summary>The list after a refresh: new details win, and players not found again are kept or dropped.</summary>
     public static List<Prospect> Merge(IEnumerable<Prospect> previous, IReadOnlyDictionary<string, Prospect> found, bool keepMissing) =>

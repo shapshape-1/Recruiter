@@ -245,11 +245,12 @@ public sealed class MainWindow : Window
             using var id = ImRaii.PushId(player.Key);
             var record = history.Find(player.Key);
             var (label, color) = Describe(player);
+            var textColor = player.IsTrial ? Theme.Red : ImGui.GetStyle().Colors[(int)ImGuiCol.Text];
             var isAfk = player.Activity == PlayerActivity.Afk;
 
             ImGui.TableNextRow();
             ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(
-                record?.Waiting == true ? Theme.Lavender with { W = ReplyAlpha() } : isAfk ? Theme.Yellow with { W = 0.25f } : color with { W = 0.18f }));
+                record?.Waiting == true ? Theme.Lavender with { W = ReplyAlpha() } : player.IsTrial ? Theme.Red with { W = 0.22f } : isAfk ? Theme.Yellow with { W = 0.25f } : color with { W = 0.18f }));
 
             ImGui.TableNextColumn();
             if (ImGui.Selectable($"{i + 1}", selection.Contains(player.Key), ImGuiSelectableFlags.SpanAllColumns))
@@ -263,14 +264,14 @@ public sealed class MainWindow : Window
             DrawRowMenu(player, record);
 
             ImGui.TableNextColumn();
-            ImGui.TextUnformatted($"{ProspectScore.Of(player, HomeWorld)}");
+            ImGui.TextColored(textColor, $"{ProspectScore.Of(player, HomeWorld)}");
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip(ProspectScore.Explain(player, HomeWorld));
 
             ImGui.TableNextColumn();
             ImGui.TextColored(color, label);
             ImGui.TableNextColumn();
-            ImGui.TextUnformatted(player.Name);
+            ImGui.TextColored(textColor, player.Name);
             ImGui.TableNextColumn();
             DrawReply(record);
             ImGui.TableNextColumn();
@@ -281,7 +282,7 @@ public sealed class MainWindow : Window
                 _ => Theme.Green,
             }, isAfk ? "** AFK **" : player.ActivityText);
             ImGui.TableNextColumn();
-            ImGui.TextUnformatted(player.KindText);
+            ImGui.TextColored(textColor, player.KindText);
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(player.World);
             ImGui.TableNextColumn();

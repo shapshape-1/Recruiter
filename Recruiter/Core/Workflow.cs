@@ -22,6 +22,9 @@ public static class Workflow
     /// <summary>They said something no step covers, so it needs an answer of its own.</summary>
     public const int NeedsAnswer = -2;
 
+    /// <summary>They joined, so the last step is a welcome in Free Company chat.</summary>
+    public const int Welcome = -3;
+
     public static List<int> Steps(IEnumerable<MessageTemplate> scripts) =>
         scripts.Where(s => s.Step > 0).Select(s => s.Step).Distinct().Order().ToList();
 
@@ -36,6 +39,8 @@ public static class Workflow
     {
         if (record == null)
             return Steps(scripts.Where(s => s.Text.Length > 0)).FirstOrDefault(Recruit);
+        if (WelcomePost.IsNeeded(record))
+            return Welcome;
         if (record is { DoNotContact: true } or { Status: ContactStatus.Invited or ContactStatus.Joined })
             return Finished;
         if (!record.Waiting)
@@ -120,7 +125,8 @@ public static class Workflow
     /// <summary>A name no other script has, because the scoreboard counts by name.</summary>
     public static string UniqueTitle(IEnumerable<MessageTemplate> scripts, string wanted, MessageTemplate? self = null)
     {
-        var taken = scripts.Where(s => s != self).Select(s => s.Title).ToHashSet();
+        var taken = scripts.Where(s => s != self).Select(s => s.Title)
+            .Concat([SpecialScripts.Recruit, SpecialScripts.FollowUp, SpecialScripts.Welcome, SpecialScripts.AiReply]).ToHashSet();
         var title = wanted.Trim().Length > 0 ? wanted.Trim() : "Script";
         var name = title;
         for (var i = 2; taken.Contains(name); i++)

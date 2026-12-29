@@ -47,7 +47,7 @@ public static class NextUp
         if (options.WelcomeText.Length > 0)
         {
             foreach (var player in players.Where(p => history.NeedsWelcome(p.Key, utcNow)))
-                yield return Send(player, SpecialScripts.Welcome, options.WelcomeText, "They joined your Free Company!") with { Id = $"welcome {player.Key}" };
+                yield return Send(player, SpecialScripts.Welcome, options.WelcomeText, "They joined! This goes to Free Company chat, where everyone can see it.") with { Button = $"Welcome {player.Name} in FC chat", Id = $"welcome {player.Key}" };
         }
 
         var ranked = players.OrderByDescending(p => ProspectScore.Of(p, options.HomeWorld)).ThenBy(p => p.Name, StringComparer.Ordinal)

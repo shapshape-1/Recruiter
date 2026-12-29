@@ -9,7 +9,7 @@ namespace Recruiter;
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    private const int CurrentVersion = 5;
+    private const int CurrentVersion = 6;
 
     public int Version { get; set; } = CurrentVersion;
 
@@ -32,7 +32,7 @@ public sealed class Configuration : IPluginConfiguration
         "Hi {first}, just checking in once! The Free Company invite is still open if you'd like it. No worries at all if not. Have fun out there!";
 
     public string WelcomeText { get; set; } =
-        "Welcome to the Free Company, {first}! Say hi in chat by typing /fc and then your message. If you need help with anything, just ask. Happy to have you!";
+        WelcomePost.Create(string.Empty);
 
     /// <summary>The API key, encrypted for this Windows user. Empty keeps the AI off.</summary>
     public string AiKey { get; set; } = string.Empty;
@@ -66,6 +66,8 @@ public sealed class Configuration : IPluginConfiguration
         Workflow.AddIds(config.Messages);
         if (config.Version < 5)
             new ContactHistory(config.Contacts, config.Scoreboard).UpgradeSent(config.Messages);
+        if (config.Version < 6 && config.WelcomeText.Trim() == WelcomePost.OldText)
+            config.WelcomeText = WelcomePost.Create(config.AiAbout);
         Workflow.Tidy(config.Messages);
         if (config.Version == CurrentVersion && !isNew)
             return config;
