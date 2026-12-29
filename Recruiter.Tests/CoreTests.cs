@@ -10,8 +10,8 @@ public class SelectionTests
     private static readonly string[] Rows = Enumerable.Range(0, 30).Select(i => $"P{i}").ToArray();
     private readonly Selection selection = new();
 
-    private void Click(int row, bool shift = false, bool ctrl = false, Func<string, bool>? can = null) =>
-        selection.Click(Rows, Rows[row], shift, ctrl, can ?? (_ => true));
+    private void Click(int row, bool shift = false, bool ctrl = false) =>
+        selection.Click(Rows, Rows[row], shift, ctrl);
 
     private int[] Selected() => Enumerable.Range(0, Rows.Length).Where(i => selection.Contains(Rows[i])).ToArray();
 
@@ -46,12 +46,9 @@ public class SelectionTests
     }
 
     [Fact]
-    public void Ranges_skip_contacted_rows_but_a_direct_click_selects_them()
+    public void Selected_rows_that_disappear_are_dropped()
     {
-        Click(0);
-        Click(4, shift: true, can: k => k != "P2");
-        Assert.Equal([0, 1, 3, 4], Selected());
-        Click(2, can: k => k != "P2");
+        Click(2);
         Assert.Equal([2], Selected());
         selection.Prune(["P1"]);
         Assert.Empty(Selected());

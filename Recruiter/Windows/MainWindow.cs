@@ -216,8 +216,6 @@ public sealed class MainWindow : Window
         selection.Clear();
     }
 
-    private bool IsNew(string key) => !history.WasContacted(key);
-
     private bool IsVisible(Prospect p) =>
         !(hideContacted && p.IsTrial)
         && !(hideContacted && history.WasContacted(p.Key) && !(p.Key == typedTo && playerSelection.Contains(p.Key)))
@@ -386,7 +384,7 @@ public sealed class MainWindow : Window
             if (ImGui.Selectable($"{i + 1}", selection.Contains(player.Key), ImGuiSelectableFlags.SpanAllColumns))
             {
                 var io = ImGui.GetIO();
-                selection.Click(keys, player.Key, io.KeyShift, io.KeyCtrl, IsNew);
+                selection.Click(keys, player.Key, io.KeyShift, io.KeyCtrl);
             }
 
             if (record != null && ImGui.IsItemHovered())
@@ -539,6 +537,9 @@ public sealed class MainWindow : Window
         var allowed = players.FindAll(p => !history.IsDoNotContact(p.Key));
         if (allowed.Count > 0 && ImGui.MenuItem($"Do not contact ({allowed.Count})"))
             Change(allowed, p => history.SetDoNotContact(p.Key, true, now));
+        var blocked = players.FindAll(p => history.IsDoNotContact(p.Key));
+        if (blocked.Count > 0 && ImGui.MenuItem($"Allow contact again ({blocked.Count})"))
+            Change(blocked, p => history.SetDoNotContact(p.Key, false, now));
         var known = allowed.FindAll(p => history.Find(p.Key) != null);
         if (known.Count > 0 && ImGui.MenuItem($"Mark as not contacted ({known.Count})"))
             Change(known, p => history.Forget(p.Key));

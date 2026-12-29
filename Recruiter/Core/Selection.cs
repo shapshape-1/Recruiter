@@ -28,8 +28,7 @@ public sealed class Selection
 
     /// <param name="visible">Keys in the order they are shown.</param>
     /// <param name="key">The clicked row.</param>
-    /// <param name="inRange">A Shift+click range skips rows this rejects. They can still be clicked one by one.</param>
-    public void Click(IReadOnlyList<string> visible, string key, bool shift, bool ctrl, Func<string, bool> inRange)
+    public void Click(IReadOnlyList<string> visible, string key, bool shift, bool ctrl)
     {
         var clicked = IndexOf(visible, key);
         if (clicked < 0)
@@ -41,11 +40,7 @@ public sealed class Selection
             if (!ctrl)
                 selected.Clear();
             for (var i = Math.Min(start, clicked); i <= Math.Max(start, clicked); i++)
-            {
-                if (i == clicked || inRange(visible[i]))
-                    selected.Add(visible[i]);
-            }
-
+                selected.Add(visible[i]);
             return;
         }
 
