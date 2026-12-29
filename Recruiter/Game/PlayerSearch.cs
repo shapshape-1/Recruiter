@@ -33,7 +33,6 @@ public sealed unsafe class PlayerSearch : IDisposable
     private static readonly TimeSpan SettleTime = SearchPace.Settle;
     private static readonly TimeSpan NoResultsTime = SearchPace.Longest;
     private static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan AreaTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan PauseBetweenSearches = TimeSpan.FromSeconds(1.5);
 
     // After a search that was cut short, players not found again still count as online for this long.
@@ -228,7 +227,7 @@ public sealed unsafe class PlayerSearch : IDisposable
         }
 
         var done = pace.IsDone((int)count, now - requestedAt, now - lastGrowth, now - signal.At);
-        if (!done && now - requestedAt < (plan.Current?.Area == null ? SearchTimeout : AreaTimeout))
+        if (!done && now - requestedAt < SearchTimeout)
             return;
 
         Plugin.Log.Debug("Player search ended after {Time:0.0} s with {Count}, signal: {Signal}", (now - requestedAt).TotalSeconds, count, signal.At != null);
