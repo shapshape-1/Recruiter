@@ -5,11 +5,12 @@ namespace Recruiter.Core;
 /// <summary>The instructions: what to do now, and the texts of the guide window and the menu tooltips.</summary>
 public static class Guide
 {
-    public const string FindPlayers = "Starts a new list of new and returning players from every zone. It usually takes less than a minute.\n\nIf you already have a list, you are asked before it is replaced.";
+    public const string FindPlayers = "Starts a new list of new and returning players from every zone. It usually takes less than a minute.\n\nIf you already have a list, you are asked before it is replaced. Everyone you ever found stays on the Database tab.";
     public const string Refresh = "Searches again and adds new people to the list you have. It also updates who is online. Nobody is removed.";
     public const string DeepSearch = "Does a quick search, then checks every zone one by one and adds anyone the quick search missed. Nobody is removed.\n\nAt the end it tells you how many people the quick search missed. If that is often 0, you do not need this.\n\nIt takes around 5 minutes. You can message people while it runs, but invites have to wait. You need a list first, so press Find players before this.";
     public const string StopSearch = "Ends the search now. Everyone found so far stays on your list.";
     public const string FindByName = "Type part of a name. This looks through your list and everyone you ever contacted, even people the checkboxes hide.\n\nPress Clear to see your normal list again.";
+    public const string FindInDatabase = "Type part of a name, world, job, zone or FC tag, or words from a conversation.";
     public const string HideContacted = "Hides people you already messaged, and people on a free trial, who cannot join a Free Company.";
     public const string HideInCompany = "Hides people who are already in a Free Company.";
     public const string HomeWorldOnly = "Shows only people from your home world. Nobody else can join your Free Company.";
@@ -28,7 +29,7 @@ public static class Guide
     public const string MarkContacted = "Use this if you already talked to them outside of Recruiter. Nothing is sent.";
     public const string MarkAnswered = "Use this when their message needs no answer. The flashing stops and nothing is sent.";
     public const string MarkJoined = "Use this if they are already in your Free Company. They leave the Talking tab and get no more recruiting messages. Nothing is sent.";
-    public const string Forget = "Deletes everything Recruiter saved about them, including your conversation. They count as someone new again. This cannot be undone.";
+    public const string Forget = "Deletes your conversation and everything about contacting them. They count as someone new again, and stay on the Database tab. This cannot be undone.";
 
     public static readonly string[] Steps =
     [
@@ -41,6 +42,7 @@ public static class Guide
         "When they join, press Welcome in FC chat above the list. That person is done!",
         "If they say no, right-click them and choose Send Polite goodbye. After that, choose Do not contact.",
         "Want more people later? Press Refresh to add them to your list. Deep search takes around 5 minutes and checks every zone one by one, for anyone the quick search missed. Find players starts a new list instead.",
+        "Looking for someone from before? The Database tab has everyone you ever found or contacted. Click a name to read your old conversation.",
     ];
 
     public static readonly (string Name, string Text)[] Menu =
@@ -65,7 +67,7 @@ public static class Guide
         ("My list is empty or very short", "The checkboxes above the list hide people. Untick them one at a time to see who is hidden. They are ticked again each time you open the window. If you want more people, press Refresh or Deep search."),
         ("The checkboxes do nothing", "Look at the box that says Find someone by name. While there is text in it, the checkboxes are ignored. Press Clear."),
         ("Someone I messaged disappeared", "They are only hidden. Type their name in Find someone by name, or untick Hide contacted and free trial. If they reply, they show up on the Talking tab."),
-        ("What does \"Seen 2h ago\" mean?", "The latest search did not find them, so they are probably offline. If no search finds them for 14 days, they leave your list."),
+        ("What does \"Seen 2h ago\" mean?", "The latest search did not find them, so they are probably offline. If no search finds them for 14 days, they leave your list. They stay on the Database tab."),
         ("What does \"Unconfirmed\" mean?", "Recruiter tried to send your message, but the game did not show it going out. They may be offline, busy or in a duty. To try again, right-click them, choose More, then Mark as not contacted. Then send your message again."),
         ("Invite to FC did not work", "Check that they are online and from your home world, and that your FC rank can invite. You can also invite them yourself in the game. Do it within 3 minutes and Recruiter still marks them as invited and sends the instructions."),
         ("I cannot invite during a search", "Invites and searches both use the game's Player Search, so only one can run at a time. Wait for the search to end, or press Stop search. You keep everyone found so far."),
@@ -116,6 +118,12 @@ public static class Guide
         { Status: ContactStatus.Invited } => $"Waiting for {name} to accept. If they need help, right-click them and choose Send How to accept the invite. Once they join, choose Welcome in FC chat.",
         _ => $"Nothing to do until {name} writes back.",
     };
+
+    /// <summary>What to do now on the Database tab.</summary>
+    public static string Database(int shown, int picked) =>
+        shown == 0 ? "Nobody here. Clear the search box or untick the checkbox, or press Find players if you have not searched yet."
+        : picked > 1 ? "Right-click any of them to do something for everyone selected."
+        : "This is everyone you ever found or contacted. Click a name to see their details and read your conversation.";
 
     /// <summary>What to do now on the Talking tab when no single conversation is open.</summary>
     public static string Talking(int shown, int picked) =>

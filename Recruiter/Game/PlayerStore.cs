@@ -11,6 +11,11 @@ namespace Recruiter.Game;
 /// </summary>
 public static class PlayerStore
 {
+    private static string DatabasePath => Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "database.json");
+
+    // Set when the database could not be read, so saving cannot replace it with an almost empty one.
+    private static bool databaseLocked;
+
     private static string FilePath => Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "players.json");
 
     public static List<Prospect> Load()
@@ -27,14 +32,48 @@ public static class PlayerStore
         }
     }
 
-    public static void Save(IEnumerable<Prospect> players)
+    public static PlayerDatabase LoadDatabase()
+    {
+        databaseLocked = false;
+        try
+        {
+            return new PlayerDatabase(File.Exists(DatabasePath) ? SavedPlayers.ReadAll(File.ReadAllText(DatabasePath)) : []);
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.Error(e, "The player database could not be read");
+        }
+
+        // No search can bring these players back, so the file is put aside instead of written over.
+        try
+        {
+            File.Move(DatabasePath, $"{DatabasePath}.{DateTime.UtcNow:yyyyMMddHHmmss}.damaged");
+        }
+        catch (Exception e)
+        {
+            databaseLocked = true;
+            Plugin.Log.Error(e, "The player database could not be put aside, so nothing is added to it until the next start");
+        }
+
+        return new PlayerDatabase([]);
+    }
+
+    public static void Save(PlayerDatabase database)
+    {
+        if (!databaseLocked)
+            Write(DatabasePath, database.Players);
+    }
+
+    public static void Save(IEnumerable<Prospect> players) => Write(FilePath, players);
+
+    private static void Write(string path, IEnumerable<Prospect> players)
     {
         try
         {
             // Written next to the old file first, so a crash cannot leave half a list.
-            var temporary = FilePath + ".tmp";
+            var temporary = path + ".tmp";
             File.WriteAllText(temporary, SavedPlayers.Write(players));
-            File.Move(temporary, FilePath, true);
+            File.Move(temporary, path, true);
         }
         catch (Exception e)
         {

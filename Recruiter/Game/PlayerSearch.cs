@@ -87,11 +87,26 @@ public sealed unsafe class PlayerSearch
     public string Status { get; private set; } = "Press Find players to search.";
     public List<Prospect> Results { get; private set; } = PlayerStore.Load();
 
+    /// <summary>Everyone ever found, also after a new list was started.</summary>
+    public PlayerDatabase Database { get; } = PlayerStore.LoadDatabase();
+
     public PlayerSearch(Configuration config)
     {
         this.config = config;
+
+        // Lists from before there was a database.
+        Remember(Results);
         if (Results.Count > 0)
             Status = $"{Results.Count} players on your saved list. Press Refresh to add more.";
+    }
+
+    /// <summary>Makes sure someone is in the database, also when no search ever found them.</summary>
+    public void Keep(Prospect player) => Remember([player]);
+
+    private void Remember(IEnumerable<Prospect> players)
+    {
+        if (Database.Add(players))
+            PlayerStore.Save(Database);
     }
 
     public void Start(SearchMode searchMode)
@@ -129,6 +144,7 @@ public sealed unsafe class PlayerSearch
             Results = replaced;
         Status = reason;
         PlayerStore.Save(Results);
+        Remember(found.Values);
     }
 
     /// <summary>After an empty search, takes over whatever the user finds in the game's own window.</summary>
@@ -396,6 +412,7 @@ public sealed unsafe class PlayerSearch
         if (Results.Count == 0 && rawTotal == 0)
             Results = replaced;
         PlayerStore.Save(Results);
+        Remember(found.Values);
         var known = previous.Select(p => p.Key).ToHashSet();
         var added = found.Keys.Count(k => !known.Contains(k));
         var zones = found.Values.Select(p => p.Location).Where(l => l.Length > 0).Distinct().Count();

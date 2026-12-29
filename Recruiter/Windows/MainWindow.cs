@@ -11,8 +11,15 @@ using Recruiter.Game;
 
 namespace Recruiter.Windows;
 
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
+    private enum ListTab
+    {
+        Players,
+        Talking,
+        Database,
+    }
+
     private const int ReplyPreviewLength = 45;
     private const string ResetPopup = "Reset your list?###resetList";
 
@@ -26,8 +33,8 @@ public sealed class MainWindow : Window
     private readonly ToolsWindow toolsWindow;
     private readonly Selection playerSelection = new();
     private readonly Selection talkSelection = new();
-    private bool talking;
-    private bool? openTab;
+    private ListTab shownTab;
+    private ListTab? openTab;
 
     // Text typed to each player but not sent yet, so it can never go to someone else.
     private readonly Dictionary<string, string> typed = [];
@@ -83,7 +90,16 @@ public sealed class MainWindow : Window
 
     private readonly GuideWindow guide;
 
-    private Selection selection => talking ? talkSelection : playerSelection;
+    private bool talking => shownTab == ListTab.Talking;
+
+    private bool browsing => shownTab == ListTab.Database;
+
+    private Selection selection => shownTab switch
+    {
+        ListTab.Talking => talkSelection,
+        ListTab.Database => databaseSelection,
+        _ => playerSelection,
+    };
 
     private bool IsBusy => messages.IsBusy;
 
@@ -96,7 +112,7 @@ public sealed class MainWindow : Window
         find = string.Empty;
         SortByFit();
         if (history.WaitingCount > 0)
-            openTab = true;
+            openTab = ListTab.Talking;
 
         // Once, so nobody has to find the button first.
         if (config.GuideShown)
@@ -114,8 +130,16 @@ public sealed class MainWindow : Window
     private void ShowPlayer(string key)
     {
         IsOpen = true;
+
+        // Everyone is here, so there is no need to go anywhere else.
+        if (browsing)
+        {
+            databaseSelection.SelectOnly(key);
+            return;
+        }
+
         var isTalking = history.IsTalking(key, DateTime.UtcNow) || search.Results.Exists(p => p.Key == key && IsFollowUp(p));
-        openTab = isTalking;
+        openTab = isTalking ? ListTab.Talking : ListTab.Players;
         (isTalking ? talkSelection : playerSelection).SelectOnly(key);
     }
 
@@ -133,7 +157,7 @@ public sealed class MainWindow : Window
         var talks = everyone.FindAll(p => history.IsTalking(p.Key, now) || IsFollowUp(p));
 
         // Someone who answers while the user types changes tabs, so go along with them.
-        if (typingTo != null && !talking && talks.Exists(p => p.Key == typingTo))
+        if (typingTo != null && shownTab == ListTab.Players && talks.Exists(p => p.Key == typingTo))
         {
             ShowPlayer(typingTo);
             focusBox = true;
@@ -141,19 +165,22 @@ public sealed class MainWindow : Window
 
         typingTo = null;
         DrawTabs(everyone.Count - talks.Count, talks.Count, talks.Count(IsFollowUp));
-        DrawFilters();
+        if (browsing)
+            DrawDatabaseFilters();
+        else
+            DrawFilters();
         ImGui.Separator();
 
         // Someone who just replied or was invited is on the other tab now.
         if (following != null && talks.Exists(p => p.Key == following.Key) != talking)
             following = null;
 
-        var finding = !talking && find.Trim().Length > 0;
-        var players = finding ? ProspectList.Find(search.Results, history, find) : everyone.Except(talks);
-        var sorted = ProspectSort.Sort(players, sortColumn, sortDescending,
-            p => Describe(p).Label, p => history.Find(p.Key)?.LastReply ?? string.Empty,
-            p => ProspectScore.Of(p, HomeWorld));
-        var visible = talking ? ProspectList.ByConversation(talks, history, now) : ProspectList.Prioritize(sorted, history);
+        var visible = shownTab switch
+        {
+            ListTab.Talking => ProspectList.ByConversation(talks, history, now),
+            ListTab.Database => Database(now),
+            _ => SortedPlayers(everyone.Except(talks)),
+        };
         var keys = visible.Select(p => p.Key).ToList();
         selection.Prune(keys);
 
@@ -172,9 +199,15 @@ public sealed class MainWindow : Window
         var chat = reading == null ? null : history.Find(reading.Key)?.Chat;
         if (chat?.Count == 0)
             chat = null;
-        var footerHeight = ImGui.GetFrameHeightWithSpacing() + (chat == null ? 0 : ChatHeight + ImGui.GetStyle().ItemSpacing.Y)
+        var showDetails = browsing && reading != null;
+        var footerHeight = ImGui.GetFrameHeightWithSpacing() + (showDetails ? DetailsHeight + ImGui.GetStyle().ItemSpacing.Y : 0) + (chat == null ? 0 : ChatHeight + ImGui.GetStyle().ItemSpacing.Y)
                            + (reading == null ? 0 : BoxHeight + ImGui.GetTextLineHeight() + (ImGui.GetStyle().ItemSpacing.Y * 2));
-        DrawTable(visible, keys, footerHeight);
+        if (browsing)
+            DrawDatabaseTable(visible, keys, footerHeight);
+        else
+            DrawTable(visible, keys, footerHeight);
+        if (showDetails)
+            DrawDetails(reading!);
         if (reading != null && chat != null)
             DrawChat(reading, chat);
         if (reading != null)
@@ -182,11 +215,21 @@ public sealed class MainWindow : Window
         DrawFooter();
     }
 
+    private List<Prospect> SortedPlayers(IEnumerable<Prospect> shown)
+    {
+        var players = find.Trim().Length > 0 ? ProspectList.Find(search.Results, history, find) : shown;
+        var sorted = ProspectSort.Sort(players, sortColumn, sortDescending,
+            p => Describe(p).Label, p => history.Find(p.Key)?.LastReply ?? string.Empty,
+            p => ProspectScore.Of(p, HomeWorld));
+        return ProspectList.Prioritize(sorted, history);
+    }
+
     /// <summary>Always says what to do now, so nobody has to know the steps.</summary>
     private void DrawNext(List<Prospect> visible, Prospect? reading)
     {
         bool IsFresh(Prospect p) => !p.IsTrial && !history.WasContacted(p.Key);
-        var text = !talking && find.Trim().Length > 0 && !selectedPlayers.Exists(IsFresh) ? Guide.Finding(find, visible.Count)
+        var text = browsing ? Guide.Database(visible.Count, selectedPlayers.Count)
+            : !talking && find.Trim().Length > 0 && !selectedPlayers.Exists(IsFresh) ? Guide.Finding(find, visible.Count)
             : !talking
             ? Guide.Players(config.Messages.Find(m => m.OnlyNew && m.Text.Trim().Length > 0)?.Title ?? string.Empty, search.IsRunning,
                 search.Results.Count, visible.Count(IsFresh), history.WaitingCount, (selectedPlayers.Count, selectedPlayers.Count(IsFresh)))
@@ -257,11 +300,11 @@ public sealed class MainWindow : Window
         // Read once, so each request switches the tab only one time.
         var open = openTab;
         openTab = null;
-        var clicked = talking;
-        using (var tab = ImRaii.TabItem($"Players ({playerCount})###players", open == false ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
+        var clicked = shownTab;
+        using (var tab = ImRaii.TabItem($"Players ({playerCount})###players", open == ListTab.Players ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
         {
             if (tab)
-                clicked = false;
+                clicked = ListTab.Players;
         }
 
         var waiting = history.WaitingCount;
@@ -274,15 +317,21 @@ public sealed class MainWindow : Window
         using (ImRaii.PushColor(ImGuiCol.Tab, flash, waiting > 0))
         using (ImRaii.PushColor(ImGuiCol.TabHovered, flash with { W = 0.85f }, waiting > 0))
         using (ImRaii.PushColor(ImGuiCol.TabActive, Theme.Lavender with { W = 0.5f }, waiting > 0))
-        using (var tab = ImRaii.TabItem($"{label}###talking", open == true ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
+        using (var tab = ImRaii.TabItem($"{label}###talking", open == ListTab.Talking ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
         {
             if (tab)
-                clicked = true;
+                clicked = ListTab.Talking;
         }
 
-        if (clicked != talking)
+        using (var tab = ImRaii.TabItem($"Database ({search.Database.Count(history)})###database"))
+        {
+            if (tab)
+                clicked = ListTab.Database;
+        }
+
+        if (clicked != shownTab)
             following = null;
-        talking = clicked;
+        shownTab = clicked;
     }
 
     /// <summary>Flashes the tab about once every two seconds, or keeps it lit when the glow is switched off.</summary>
@@ -292,7 +341,12 @@ public sealed class MainWindow : Window
     private void Follow(Prospect? player)
     {
         following = player;
-        selection.Clear();
+
+        // Here the conversation stays open for as long as someone is selected.
+        if (browsing && player != null)
+            selection.SelectOnly(player.Key);
+        else
+            selection.Clear();
     }
 
     private bool IsVisible(Prospect p) =>
@@ -418,7 +472,7 @@ public sealed class MainWindow : Window
         if (!popup)
             return;
         ImGui.TextUnformatted($"You have {search.Results.Count} players on your list. This removes them and starts a new list.\n"
-            + "Your messages, conversations and who you contacted are kept.\n\nTo keep this list and add more people to it, press Cancel and then Refresh.");
+            + "Your messages, conversations and who you contacted are kept, and everyone stays on the Database tab.\n\nTo keep this list and add more people to it, press Cancel and then Refresh.");
         ImGui.Spacing();
         using (ImRaii.Disabled(IsBusy))
         {
@@ -658,7 +712,7 @@ public sealed class MainWindow : Window
         if ((record == null || record.Status == ContactStatus.Unconfirmed) && Item("Mark as contacted", Guide.MarkContacted))
             Change([player], MarkContacted);
         if (record != null && !blocked && Item("Mark as not contacted", Guide.Forget))
-            Change([player], p => history.Forget(p.Key));
+            Change([player], Forget);
     }
 
     /// <summary>The menu for several selected players. Each item is for all of them.</summary>
@@ -700,13 +754,20 @@ public sealed class MainWindow : Window
             Change(fresh, MarkContacted);
         var known = allowed.FindAll(p => history.Find(p.Key) != null);
         if (known.Count > 0 && Item($"Mark as not contacted ({known.Count})", Guide.Forget))
-            Change(known, p => history.Forget(p.Key));
+            Change(known, Forget);
     }
 
     private void Change(List<Prospect> players, Action<Prospect> action)
     {
         players.ForEach(action);
         config.Save();
+    }
+
+    /// <summary>Someone only known from the history has to be saved first, or they would leave the database too.</summary>
+    private void Forget(Prospect player)
+    {
+        search.Keep(player);
+        history.Forget(player.Key);
     }
 
     private void MarkContacted(Prospect player) =>
@@ -867,7 +928,7 @@ public sealed class MainWindow : Window
         foreach (var line in chat)
         {
             using var color = ImRaii.PushColor(ImGuiCol.Text, line.FromThem ? Theme.Lavender : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
-            ImGui.TextUnformatted($"[{line.Utc.ToLocalTime():t}] {(line.FromThem ? player.Name : "You")}: {line.Text}");
+            ImGui.TextUnformatted($"[{LineTime(line.Utc.ToLocalTime())}] {(line.FromThem ? player.Name : "You")}: {line.Text}");
         }
 
         // Jump to the newest line when another player is selected or a new tell arrives.
@@ -876,6 +937,9 @@ public sealed class MainWindow : Window
             ImGui.SetScrollHereY(1f);
         shownChat = newest;
     }
+
+    /// <summary>With the date, unless it was today.</summary>
+    private static string LineTime(DateTime local) => local.ToString(local.Date == DateTime.Today ? "t" : "g");
 
     private static float BoxHeight => (ImGui.GetTextLineHeight() * 3) + (ImGui.GetStyle().FramePadding.Y * 2);
 

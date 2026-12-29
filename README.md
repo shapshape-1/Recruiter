@@ -24,6 +24,10 @@ Type `/recruit` to open Recruiter. Not sure what to do? The blue **Next** line a
 
 Your list is saved when you close the game. People who were not seen online for 14 days leave it. Starting a new list never deletes your conversations or who you contacted.
 
+### Look someone up
+
+The **Database** tab has everyone you ever found or contacted, and nobody leaves it. Click a name to see what you sent them and read your conversation, up to the latest 200 lines. The box above the list finds names, worlds, zones, FC tags and words from a conversation. Click a column title to sort. Everything is saved on your own computer.
+
 If nobody is found, press Search in the game's own Player Search window, and those players show up in Recruiter.
 
 ### Message people

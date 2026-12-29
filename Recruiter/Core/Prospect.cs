@@ -39,6 +39,9 @@ public sealed record Prospect(
     /// <summary>When a search last returned them. The default for players known only from the contact history.</summary>
     public DateTime LastSeenUtc { get; init; }
 
+    /// <summary>When a search first returned them. Only kept in the <see cref="PlayerDatabase"/>.</summary>
+    public DateTime FirstSeenUtc { get; init; }
+
     /// <summary>Identifies the player in the contact history and in /tell.</summary>
     [JsonIgnore]
     public string Key => $"{Name}@{World}";

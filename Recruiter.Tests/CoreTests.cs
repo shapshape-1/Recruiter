@@ -253,6 +253,43 @@ public class ReplyTests
     }
 
     [Fact]
+    public void The_database_never_loses_anyone_and_keeps_the_latest_details()
+    {
+        var old = Prospect.FromKey("A A@Odin") with { Job = "CNJ", LastSeenUtc = Now.AddDays(-100) };
+        var database = new PlayerDatabase([old]);
+        Assert.True(database.Add([old with { Job = "WHM", LastSeenUtc = Now, Activity = PlayerActivity.Online }]));
+        Assert.False(database.Add([old]));
+        database.Add([Prospect.FromKey("B B@Odin") with { LastSeenUtc = Now.AddDays(-50) }]);
+
+        var loaded = new PlayerDatabase(SavedPlayers.ReadAll(SavedPlayers.Write(database.Players)));
+        Assert.Equal(["A A", "B B"], loaded.Players.Select(p => p.Name));
+        var player = loaded.Players.First();
+        Assert.Equal(("WHM", Now, Now.AddDays(-100), PlayerActivity.Unknown), (player.Job, player.LastSeenUtc, player.FirstSeenUtc, player.Activity));
+    }
+
+    [Fact]
+    public void The_database_shows_contacted_players_too_and_finds_words_in_chats()
+    {
+        var history = Contacted("A A@Odin", "C C@Odin");
+        history.RecordReply("C C@Odin", "Maybe next Tuesday", Now);
+        var found = Prospect.FromKey("A A@Odin") with { LastSeenUtc = Now };
+        var database = new PlayerDatabase([found]);
+        var all = database.All([found with { Activity = PlayerActivity.Afk }], history);
+        Assert.Equal(["A A", "C C"], all.Select(p => p.Name));
+        Assert.Equal(PlayerActivity.Afk, all[0].Activity);
+        Assert.Equal(2, database.Count(history));
+
+        Assert.Equal(["C C"], all.Where(p => PlayerDatabase.Matches(p, history.Find(p.Key), " tuesday ")).Select(p => p.Name));
+        Assert.Equal(["C C", "A A"], PlayerDatabase.Sort(all, DatabaseColumn.Lines, true, history, _ => "").Select(p => p.Name));
+        Assert.Equal(["A A", "C C"], PlayerDatabase.Sort(all, DatabaseColumn.LastSeen, true, history, _ => "").Select(p => p.Name));
+
+        // Forgetting someone no search ever found keeps their name.
+        database.Add([all[1]]);
+        history.Forget("C C@Odin");
+        Assert.Equal(2, database.All([], history).Count);
+    }
+
+    [Fact]
     public void Players_who_may_be_offline_are_below_those_who_are_around()
     {
         Prospect[] players = [Prospect.FromKey("A A@Odin"), Prospect.FromKey("B B@Odin") with { Activity = PlayerActivity.Online }];

@@ -103,7 +103,7 @@ public sealed class ContactHistory
             record.Waiting = false;
     }
 
-    public const int MaxChatLines = 30;
+    public const int MaxChatLines = 200;
 
     private static readonly TimeSpan FollowUpAfter = TimeSpan.FromHours(24);
     private static readonly TimeSpan FollowUpUntil = TimeSpan.FromDays(14);

@@ -15,12 +15,16 @@ public static class SavedPlayers
 
     /// <summary>Reads the list back. Nobody counts as online until a search finds them again.</summary>
     /// <exception cref="JsonException">The text is damaged.</exception>
-    public static List<Prospect> Read(string json, DateTime utcNow) =>
-        DropOld((JsonSerializer.Deserialize<List<Prospect?>>(json) ?? [])
+    public static List<Prospect> Read(string json, DateTime utcNow) => DropOld(ReadAll(json), utcNow);
+
+    /// <summary>The same, with everyone who was not seen for a long time.</summary>
+    /// <exception cref="JsonException">The text is damaged.</exception>
+    public static List<Prospect> ReadAll(string json) =>
+        (JsonSerializer.Deserialize<List<Prospect?>>(json) ?? [])
             .Where(p => !string.IsNullOrEmpty(p?.Name) && !string.IsNullOrEmpty(p.World)
                 && p.Job != null && p.Location != null && p.CompanyTag != null)
             .Select(p => p! with { Activity = PlayerActivity.Unknown })
-            .DistinctBy(p => p.Key), utcNow);
+            .DistinctBy(p => p.Key).ToList();
 
     public static List<Prospect> DropOld(IEnumerable<Prospect> players, DateTime utcNow) =>
         players.Where(p => utcNow - p.LastSeenUtc < KeepFor).ToList();
