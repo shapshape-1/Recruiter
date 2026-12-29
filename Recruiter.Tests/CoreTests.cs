@@ -720,6 +720,8 @@ public class WorkflowTests
         var text = AiPrompt.Instructions("Like a pirate", "We have a mansion", QuickAnswer.Defaults(), [("hi", "ahoy")]);
         Assert.Contains("Like a pirate", text);
         Assert.Contains("We have a mansion", text);
+        Assert.Contains("only link you may ever share is a Discord invite", text);
+        Assert.Equal("Here you go: discord.gg/AbC123 :)", AiPrompt.Clean("Here you go: discord.gg/AbC123 :)"));
         Assert.Contains("Recruiter: ahoy", text);
         Assert.Contains("Write {first} where", text);
         Assert.DoesNotContain("- Discord:", text);
