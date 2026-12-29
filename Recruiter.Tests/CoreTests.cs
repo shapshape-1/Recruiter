@@ -1116,7 +1116,7 @@ public class GuideTests
     [InlineData(false, 9, 5, 2, 0, 0, "2 people are waiting")]
     [InlineData(false, 9, 5, 2, 1, 1, "Right-click them and choose Send Short Intro")]
     [InlineData(false, 9, 5, 0, 3, 2, "Right-click any of them and choose Send Short Intro")]
-    [InlineData(false, 9, 5, 0, 3, 0, "Already contacted")]
+    [InlineData(false, 9, 5, 0, 3, 0, "You already contacted them")]
     public void Players_tab_says_what_to_do_next(bool searching, int found, int fresh, int waiting, int picked, int pickedFresh, string start) =>
         Assert.StartsWith(start, Guide.Players("Short Intro", searching, found, fresh, waiting, (picked, pickedFresh)));
 

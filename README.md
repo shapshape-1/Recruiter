@@ -13,21 +13,57 @@ The GitHub repository must be public, or Dalamud cannot download from it.
 
 ## Use
 
-The **Next** line above the list always says what to do now. **How to use** opens the steps, what the colors and labels mean, what each right-click item does, and fixes for common problems. It opens by itself the first time. Hover over a right-click item to see what it does.
+Type `/recruit` to open Recruiter. Not sure what to do? The blue **Next** line above the list always tells you the next step. **How to use** opens the full instructions, and pointing at a button or menu item explains what it does.
 
-1. Type `/recruit`, then press **Find players**. If nothing comes back, search in the game's Player Search window and the players show up in Recruiter by themselves.
-   It searches every zone at once, then each area in the game's Player Search list one by one, and adds anyone who is not on the list yet. The game returns at most 200 players at a time, so on a busy world it repeats the search by level and job. All of this takes around 5 minutes, longer on a busy world. You can send messages while it runs, but invites have to wait. **Stop search** ends it at any time and keeps everyone found so far. The result says how many players only showed up when checking each zone.
-   A name left in the Player Search window is cleared first.
-   Your list is saved, also when you close the game. **Refresh** adds new people to it and updates who is online, and removes nobody. **Find players** starts a new list, and asks first if you already have one. Your contact history is kept either way.
-   Players the latest search did not find show when they were last seen and are listed below everyone who is around. They leave the list after 14 days.
-   The best Fit is on top, then by name. Free trial players come after everyone who can join, and players you already contacted are at the very bottom. AFK players are yellow.
-2. Green rows have not been contacted. Red rows have, and blue rows were invited to your Free Company. Orange means a message was tried but the game did not show it going out. This updates by itself, and right-click changes it by hand.
-3. Click a column title to sort. Click a player, Shift+click for a range, or Ctrl+click to add and remove. There is no limit, but large batches make spam reports more likely.
-4. Right-click a player and pick a message to send. With several selected, right-click one of them and it goes to all of them, one every 4 seconds. The other items in that menu work on everyone selected too, except invites, which go out one at a time. Your opening messages skip anyone already contacted.
-5. When a player says yes, right-click them and choose **Invite to FC**. It finds them in Player Search, sends the Free Company invite, then sends a message explaining how to accept, and marks them as invited. Do it again to send a new invite if theirs expired. If the game's menu does not open as expected, invite them by hand within three minutes, and it still marks them and sends the message.
-6. Once they joined, press **Welcome in FC chat** above the list. If they ask what to do with the invite, **Send How to accept the invite** tells them. **Edit messages** in the same menu changes these texts.
+### Find people
 
-When someone you contacted sends you a tell, they move to the **Talking** tab, which flashes until everyone there has an answer (untick **Glow on replies** for a steady color). Players you invited stay there until you welcome them in Free Company chat. People also leave it when you mark them as recruited or as do not contact, or after a week of silence. **More** > **Done talking** takes them off too. A new reply brings them back, except after **Do not contact**. New members do not go back to **Players**. Players who are online in your latest search, got a message a day or more ago and never answered are at the bottom, marked **Follow up?**. Right-click them and choose **Send Follow-up**, which is offered once. Highlight someone to read the conversation, and type in the box below it to answer. Any tell you send them, by button or by hand, counts as an answer. The Yes, No and Question labels are guesses from common English words. Select one player to read your conversation with them. The latest 30 tells with each contacted player are saved, on your computer only.
+1. Press **Find players**. Recruiter searches all zones at once, then each area one by one, and puts everyone in one list. This takes around 5 minutes, or longer on a busy world. **Stop search** ends it early and keeps everyone found so far.
+2. Later, press **Refresh** to add more people to the same list. Nobody is removed.
+3. To start over, press **Find players** again. It asks before it replaces your list.
+
+Your list is saved when you close the game. People who were not seen online for 14 days leave it. Starting a new list never deletes your conversations or who you contacted.
+
+If nobody is found, press Search in the game's own Player Search window, and those players show up in Recruiter.
+
+### Message people
+
+1. Click a player to select them. Hold **Ctrl** and click to select more, or hold **Shift** and click to select everyone in between.
+2. Right-click anyone you selected and choose a message. It goes to everyone selected, one every 4 seconds. Your opening messages skip people you already contacted.
+3. When someone replies, they move to the **Talking** tab, which flashes until you answer.
+4. Click their name to read the conversation. Type in the box at the bottom and press **Enter** to answer.
+
+You can send messages during a search. Large batches make spam reports more likely.
+
+### Invite people
+
+1. When someone says yes, right-click them and choose **Invite to FC**. Recruiter sends the invite and a message about how to accept it.
+2. If the invite expired, choose it again. If they cannot find it, choose **Send How to accept the invite**.
+3. When they join, press **Welcome in FC chat** above the list. This also marks them as recruited.
+
+They must be online and from your home world, your FC rank must be allowed to invite, and your game must be in English. Invites have to wait while a search runs. If the invite does not work, invite them yourself in the game within 3 minutes, and Recruiter still marks them and sends the instructions.
+
+### When someone says no or goes quiet
+
+- **They say no:** right-click them and choose **Send Polite goodbye**, then **Do not contact**. Recruiter will not message or invite them again.
+- **They do not answer:** after a day, they show up on **Talking** as **Follow up?** if the latest search found them online. You can send one follow-up.
+- **You are done with them:** choose **More** > **Done talking**. They come back if they write again. Conversations also leave the tab after a week of silence.
+
+### What the colors and labels mean
+
+- **Green, No:** you have not contacted them yet.
+- **Red, Yes:** you already contacted them.
+- **Blue:** you invited them, or they joined.
+- **Orange, Unconfirmed:** your message may not have arrived.
+- **Yellow:** they are AFK.
+- **Red name:** they are on a free trial and cannot join.
+- **Seen 2h ago:** the latest search did not find them, so they are probably offline.
+- **Fit:** how good a match they are, from 0 to 100. Point at the number to see why.
+
+The best matches are on top. People who are probably offline come after everyone who is online, then free trial players, then people you already contacted. Click a column title to sort another way.
+
+### Find someone who is hidden
+
+The three **Hide** and **home world** checkboxes above the list are ticked every time you open the window. Untick them to see more people. To find one person, type their name in **Find someone by name**, which ignores the checkboxes.
 
 ### Messages and answers
 
@@ -43,16 +79,10 @@ Under **AI, answers and more**, the **AI replies** tab can write an answer to ea
 
 ### Also
 
-- **Fit** scores each player from 0 to 100: no Free Company, your home world, online, new, and your language. Free trial players get 0, because they cannot join. They are shown in red, below everyone who can join. Hover over the number to see why someone got their score.
-- Right-click a player and choose **Do not contact**, and nothing here will message or invite them. They leave **Talking** and stay off it, even when they write again.
-- Invited players are marked as joined when the game announces it, or once you open your Free Company member list. A button above the list then lets you welcome them in Free Company chat. Right-click and choose **Mark as recruited** to do it by hand. Messages to a group skip invited and recruited players.
-- **AI, answers and more** also lets officers swap lists of who was contacted, by copy and paste. Conversations are never included.
-
-**Find someone by name** on the **Players** tab looks through your list and everyone you ever contacted, whatever the filters hide.
-
-**Hide contacted and free trial**, **Hide players already in a Free Company** and **My home world only** are switched on every time the window opens.
-
-Inviting needs a Free Company rank that can invite, a player on your home world who is online, and the English game client.
+- Yes, No and Question next to a reply are guesses from common words, so read the message yourself.
+- Recruiter notices when someone you invited joins, from the game's announcement or when you open your Free Company member list. To mark them yourself, right-click them and choose **Mark as recruited**.
+- Under **AI, answers and more** > **Share**, officers can swap lists of who was contacted, so nobody gets messaged twice. Conversations are never included.
+- The latest 30 messages with each player you contacted are saved, on your computer only.
 
 ## Risk
 

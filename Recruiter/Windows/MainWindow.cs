@@ -211,11 +211,13 @@ public sealed class MainWindow : Window
         {
             if (ImGui.Button("Welcome in FC chat"))
                 Welcome(player);
+            Explain(Guide.Welcome);
         }
 
         ImGui.SameLine();
         if (ImGui.Button("Skip"))
             Change([player], p => history.SkipWelcome(p.Key));
+        Explain("Takes them off this line without posting anything.");
     }
 
     private void Welcome(Prospect player)
@@ -333,7 +335,7 @@ public sealed class MainWindow : Window
         if (!search.IsRunning)
         {
             shownProgress = 0;
-            ImGui.TextUnformatted(search.Status);
+            ImGui.TextWrapped(search.Status);
             return;
         }
 
@@ -357,6 +359,8 @@ public sealed class MainWindow : Window
                     ImGui.OpenPopup(ResetPopup);
             }
 
+            Explain(Guide.FindPlayers);
+
             ImGui.SameLine();
             using (ImRaii.Disabled(search.Results.Count == 0))
             {
@@ -367,8 +371,7 @@ public sealed class MainWindow : Window
                 }
             }
 
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("Adds new people to your list and updates who is online or AFK. Nobody is removed.\nYour selection stays.");
+            Explain(Guide.Refresh);
         }
 
         DrawResetPopup();
@@ -377,14 +380,17 @@ public sealed class MainWindow : Window
         {
             if (ImGui.Button("Stop search"))
                 search.Cancel($"Search stopped. {search.Results.Count} players on your list.");
+            Explain(Guide.StopSearch);
             ImGui.SameLine();
         }
 
         if (ImGui.Button("AI, answers and more"))
             toolsWindow.Toggle();
+        Explain(Guide.Tools);
         ImGui.SameLine();
         if (ImGui.Button("How to use"))
             guide.Toggle();
+        Explain(Guide.HowToUse);
         ImGui.SameLine();
         DrawSearchStatus();
 
@@ -403,8 +409,8 @@ public sealed class MainWindow : Window
         using var popup = ImRaii.PopupModal(ResetPopup, ImGuiWindowFlags.AlwaysAutoResize);
         if (!popup)
             return;
-        ImGui.TextUnformatted($"This replaces the {search.Results.Count} players on your list with a new search.\n"
-            + "Your messages and who you contacted are kept.\n\nTo add people without losing the list, use Refresh.");
+        ImGui.TextUnformatted($"You have {search.Results.Count} players on your list. This removes them and starts a new list.\n"
+            + "Your messages, conversations and who you contacted are kept.\n\nTo keep this list and add more people to it, press Cancel and then Refresh.");
         ImGui.Spacing();
         using (ImRaii.Disabled(IsBusy))
         {
@@ -430,8 +436,7 @@ public sealed class MainWindow : Window
 
         ImGui.SetNextItemWidth(260 * ImGuiHelpers.GlobalScale);
         ImGui.InputTextWithHint("##find", "Find someone by name", ref find, 40);
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Looks through your list and everyone you ever contacted.\nThe filters do not apply.");
+        Explain(Guide.FindByName);
         if (find.Length > 0)
         {
             ImGui.SameLine();
@@ -440,10 +445,13 @@ public sealed class MainWindow : Window
         }
 
         ImGui.Checkbox("Hide contacted and free trial", ref hideContacted);
+        Explain(Guide.HideContacted);
         ImGui.SameLine();
         ImGui.Checkbox("Hide players already in a Free Company", ref hideInCompany);
+        Explain(Guide.HideInCompany);
         ImGui.SameLine();
         ImGui.Checkbox("My home world only", ref homeWorldOnly);
+        Explain(Guide.HomeWorldOnly);
         ImGui.SameLine();
         DrawGlowBox();
     }
@@ -456,6 +464,8 @@ public sealed class MainWindow : Window
             config.ReplyGlow = glow;
             config.Save();
         }
+
+        Explain(Guide.Glow);
     }
 
     private void DrawTable(List<Prospect> visible, List<string> keys, float footerHeight)
@@ -596,7 +606,7 @@ public sealed class MainWindow : Window
             ContactStatus.Contacted => $"Contacted {when}",
             ContactStatus.Joined => $"Joined your Free Company {record.JoinedUtc?.ToLocalTime():g}",
             ContactStatus.Invited => $"Invited to your Free Company {when}",
-            _ => $"Tried {when}, but the game did not show the message going out.\nThey may be busy, offline or in a duty. Right-click to allow another try.",
+            _ => $"You tried to message them {when}, but it may not have arrived.\nThey could be offline, busy or in a duty.\n\nTo try again, right-click them, choose More, then Mark as not contacted.",
         };
     }
 
@@ -669,7 +679,7 @@ public sealed class MainWindow : Window
                 DrawGroupMore(players, allowed, now);
         }
 
-        ImGui.TextDisabled("Invites go out one at a time.");
+        ImGui.TextDisabled("To invite someone, select only that person.");
     }
 
     private void DrawGroupMore(List<Prospect> players, List<Prospect> allowed, DateTime now)
@@ -932,6 +942,6 @@ public sealed class MainWindow : Window
         else if (sender.Status.Length > 0)
             ImGui.TextUnformatted(sender.Status);
         else
-            ImGui.TextDisabled("Nothing is sent until you choose it.");
+            ImGui.TextDisabled("Nothing is sent until you choose to send it.");
     }
 }

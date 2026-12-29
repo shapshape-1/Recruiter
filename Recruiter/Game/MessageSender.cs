@@ -52,7 +52,7 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
         foreach (var line in lines)
             queue.Enqueue(line);
         if (lines.Count == 0)
-            Status = "Nobody to message: they were already contacted, are marked do not contact, or have not joined yet.";
+            Status = "Nothing was sent. They were already contacted, are marked Do not contact, or have not joined yet.";
         unconfirmed.Clear();
         nextSend = DateTime.UtcNow;
     }
@@ -127,7 +127,7 @@ public sealed unsafe class MessageSender(Configuration config, ContactHistory hi
         SettlePending();
         if (queue.Count == 0)
         {
-            Status = unconfirmed.Count == 0 ? "Done." : $"Done. The game did not confirm: {string.Join(", ", unconfirmed)}.";
+            Status = unconfirmed.Count == 0 ? "Done." : $"Done, but these may not have arrived: {string.Join(", ", unconfirmed)}.";
             return;
         }
 

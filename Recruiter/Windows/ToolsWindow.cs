@@ -99,7 +99,7 @@ public sealed class ToolsWindow : Window
             if (ImGui.Button("Try it"))
                 tryOpen = !tryOpen;
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Practice with the AI and teach it better answers. Each question uses a little API credit.");
+                ImGui.SetTooltip("Practice with the AI and teach it better answers. Nothing is sent in game.\nEach question costs a tiny bit of your AI credit.");
             ImGui.SameLine();
             using (ImRaii.Disabled(!ImGui.GetIO().KeyCtrl))
             {
@@ -108,14 +108,14 @@ public sealed class ToolsWindow : Window
             }
 
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("Hold Ctrl and click to remove the key.");
+                ImGui.SetTooltip("To remove your key and turn the AI off, hold Ctrl and click.");
         }
         else
         {
-            ImGui.TextWrapped("The AI reads each reply and writes an answer for you to check and send. Set it up once:");
+            ImGui.TextWrapped("When someone replies, the AI can write an answer for you. You check it, change it if you like, and send it. It is optional and costs a little money. You only set it up once:");
             if (ImGui.Button("1. Add credit"))
                 Util.OpenLink("https://platform.claude.com/spending/billing");
-            ImGui.TextWrapped("Make an account or sign in, then press Buy credits. A small amount lasts a long time. Leave auto-reload off, so it can never spend more than you put in.");
+            ImGui.TextWrapped("Make an account or sign in, then press Buy credits. A small amount lasts a long time. Keep auto-reload off, so it can never spend more than you paid.");
             if (ImGui.Button("2. Create a key"))
                 Util.OpenLink("https://platform.claude.com/keys/api-keys");
             ImGui.TextWrapped("Press Create key. If it asks how to connect, choose Somewhere else. Name it Recruiter, pick yourself as the linked account and one workspace as the scope, then copy the key. It is shown only once.");
@@ -125,7 +125,7 @@ public sealed class ToolsWindow : Window
                 tryOpen = true;
             }
 
-            ImGui.TextWrapped("That's it. Never share the key with anyone: whoever has it can spend your credit.");
+            ImGui.TextWrapped("That's it! Keep the key secret. Anyone who has it can spend your credit.");
         }
 
         if (ai.Status.Length > 0)
@@ -149,14 +149,14 @@ public sealed class ToolsWindow : Window
         ImGui.TextUnformatted("How replies should sound");
         config.AiStyle = EditBox("##style", config.AiStyle, 600, 3);
         ImGui.TextDisabled($"Estimated cost so far: ${config.AiSpent:0.0000}");
-        ImGui.TextWrapped("While this is on, your conversations with players who reply are sent to Anthropic to write the answers. Their names are left out.");
+        ImGui.TextWrapped("Privacy: while this is on, your conversations with players who reply are sent to Anthropic, the company that runs the AI. Player names are left out.");
     }
 
     private void DrawLearned()
     {
         if (config.AiExamples.Count == 0 || !ImGui.CollapsingHeader($"What the AI learned from you ({config.AiExamples.Count})###learned"))
             return;
-        ImGui.TextDisabled("It reads these before every reply. Drafts you edit before sending are added too, and the oldest of those make room for new ones.");
+        ImGui.TextDisabled("The AI reads these before every reply, so it sounds more like you. When you change an AI reply before sending it, your version is added here too. The oldest ones make room for new ones.");
         AiExample? removed = null;
         for (var i = config.AiExamples.Count - 1; i >= 0; i--)
         {
@@ -196,7 +196,7 @@ public sealed class ToolsWindow : Window
 
         if (card == null)
         {
-            ImGui.TextWrapped($"Get {AiQuiz.Count} questions a player might ask about your FC. The answers are filled in from your FC FAQ, so you only fix what is off.");
+            ImGui.TextWrapped($"Get {AiQuiz.Count} questions a player might ask about your FC. The AI fills in the answers from your FC FAQ. You only fix what is wrong.");
             if (ImGui.Button(ai.QuizCost > 0 ? $"Give me {AiQuiz.Count} more" : $"Give me {AiQuiz.Count} questions"))
             {
                 // The newest FAQ, even if it was not saved yet.
@@ -205,7 +205,7 @@ public sealed class ToolsWindow : Window
             }
 
             ImGui.SameLine();
-            ImGui.TextDisabled(ai.QuizCost > 0 ? $"The last {AiQuiz.Count} cost about ${ai.QuizCost:0.0000}." : "Uses API credit, usually well under a cent.");
+            ImGui.TextDisabled(ai.QuizCost > 0 ? $"The last {AiQuiz.Count} cost about ${ai.QuizCost:0.0000}." : "This costs a tiny bit of AI credit, usually well under a cent.");
             return;
         }
 
@@ -216,9 +216,9 @@ public sealed class ToolsWindow : Window
         using (ImRaii.PushColor(ImGuiCol.Text, Theme.Lavender))
             ImGui.TextWrapped($"Player: {card.Question}");
         if (card.Answer.Length > 0)
-            ImGui.TextColored(Theme.Green, "Your answer, from what the AI knows. Change anything you like.");
+            ImGui.TextColored(Theme.Green, "This is what the AI would say. Change anything that is wrong.");
         else
-            ImGui.TextColored(Theme.Amber, "Your FC FAQ does not cover this yet. Write the answer yourself, or skip it.");
+            ImGui.TextColored(Theme.Amber, "The AI does not know this yet. Write the answer yourself, or skip the question.");
         WrappedBox.Draw($"##answer{card.Question}", ref quizAnswer, TellBuilder.MaxBytes, new Vector2(-1, ImGui.GetTextLineHeight() * 4));
         using (ImRaii.Disabled(quizAnswer.Trim().Length == 0))
         {
@@ -235,9 +235,9 @@ public sealed class ToolsWindow : Window
     {
         ImGui.Separator();
         ImGui.TextColored(Theme.Blue, "You ask, the AI answers");
-        ImGui.TextUnformatted("Ask something the way a player would. Only you see this, nothing is sent in game.");
-        ImGui.TextColored(Theme.Amber, "Uses API credit: each question costs a little, usually well under a cent.");
-        ImGui.TextColored(Theme.Green, "Trains your AI: fix the reply and press Teach the AI this. It reads your version before every later reply, so it sounds more like you.");
+        ImGui.TextUnformatted("Ask something a player might ask. Only you see this. Nothing is sent in game.");
+        ImGui.TextColored(Theme.Amber, "Each question costs a tiny bit of AI credit, usually well under a cent.");
+        ImGui.TextColored(Theme.Green, "Not happy with the answer? Change it, then press Teach the AI this. The AI learns from it for next time.");
         ImGui.SetNextItemWidth(-(130 * ImGuiHelpers.GlobalScale));
         var enter = ImGui.InputTextWithHint("##question", "do you guys have a house?", ref question, 300, ImGuiInputTextFlags.EnterReturnsTrue);
         ImGui.SameLine();
@@ -279,16 +279,16 @@ public sealed class ToolsWindow : Window
         {
             ImGui.TextDisabled(meaning switch
             {
-                ReplyTone.Yes => "Read as a yes: with a real player, you would right-click them to invite them.",
-                ReplyTone.No => "Read as a no: with a real player, you could right-click them and choose Do not contact.",
-                ReplyTone.Interested => "Fits your next message: with a real player, More Info may say it better than this reply.",
-                _ => "With a real player, this is your Recommended response, to edit and send.",
+                ReplyTone.Yes => "The AI thinks this is a yes. With a real player, you would now right-click them and choose Invite to FC.",
+                ReplyTone.No => "The AI thinks this is a no. With a real player, you would now right-click them and choose Do not contact.",
+                ReplyTone.Interested => "The AI thinks they want to hear more. With a real player, you could send your More Info message instead.",
+                _ => "With a real player, you get this answer when you choose Recommended response.",
             });
         }
 
         if (answered != null && !ai.IsBusy)
         {
-            ImGui.TextColored(Theme.Green, "AI reply. Change it to what you would say, then teach it. {first} becomes their name.");
+            ImGui.TextColored(Theme.Green, "This is the AI's answer. Change it to what you would say, then press Teach the AI this. {first} becomes their first name.");
             if (WrappedBox.Draw("##correction", ref correction, TellBuilder.MaxBytes, new Vector2(-1, ImGui.GetTextLineHeight() * 4)))
                 taught = false;
             using (ImRaii.Disabled(taught || correction.Trim().Length == 0))
@@ -304,7 +304,7 @@ public sealed class ToolsWindow : Window
             if (ImGui.Button("Start over"))
                 ai.ResetPractice();
             ImGui.SameLine();
-            ImGui.TextDisabled("Saving it costs nothing.");
+            ImGui.TextDisabled("Teaching is free.");
         }
 
         ImGui.Separator();
@@ -312,9 +312,9 @@ public sealed class ToolsWindow : Window
 
     private void DrawFaq()
     {
-        ImGui.TextWrapped("Write everything about your Free Company here. The AI reads all of it before every reply, and it only promises what you wrote. Fill in the answers, skip what you like, and add your own questions or notes anywhere. Questions without an answer are ignored.");
+        ImGui.TextWrapped("Tell the AI about your Free Company here. It reads all of this before every reply, and it only promises things you wrote. Fill in the answers you want and leave the rest empty. You can add your own questions and notes anywhere.");
         if (!ai.HasKey)
-            ImGui.TextColored(Theme.Amber, "The AI is not set up yet. See the AI replies tab.");
+            ImGui.TextColored(Theme.Amber, "The AI is not set up yet. Open the AI replies tab to do that first.");
         WrappedBox.Draw("##faq", ref faqText, 20000, new Vector2(-1, -(ImGui.GetTextLineHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y)));
         if (ImGui.IsItemDeactivatedAfterEdit())
         {
@@ -322,7 +322,7 @@ public sealed class ToolsWindow : Window
             config.Save();
         }
 
-        ImGui.TextDisabled("Saved automatically when you click outside the box.");
+        ImGui.TextDisabled("Click outside the box to save.");
     }
 
     private string EditBox(string id, string text, int length, int lines)
@@ -335,7 +335,7 @@ public sealed class ToolsWindow : Window
 
     private void DrawAnswers()
     {
-        ImGui.TextWrapped("When a reply has one of the keywords, this answer is the Recommended response, unless the AI wrote one. You still press Enter to send it. An answer without text is never offered, so fill in the ones that fit your Free Company.");
+        ImGui.TextWrapped("Write answers to common questions here. When a player's message has one of the keywords, Recruiter suggests that answer as the Recommended response. If the AI is on, its answer is used first. Nothing is sent until you press Enter. Answers you leave empty are never suggested.");
         var changed = false;
         var delete = -1;
         for (var i = 0; i < config.Answers.Count; i++)
@@ -368,7 +368,7 @@ public sealed class ToolsWindow : Window
             }
 
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("Hold Ctrl and click to delete this answer.");
+                ImGui.SetTooltip("To delete this answer, hold Ctrl and click.");
         }
 
         if (delete >= 0)
@@ -412,8 +412,8 @@ public sealed class ToolsWindow : Window
         ImGui.Spacing();
         ImGui.TextWrapped(board.BestHour() is { } hour
             ? $"Best hour so far: {DateTime.Today.AddHours(hour):t} to {DateTime.Today.AddHours(hour + 1):t}, with a {100 * board.RepliesByHour[hour] / board.SentByHour[hour]}% reply rate."
-            : $"The best hour shows up once you have sent {Scoreboard.MinimumForBestHour} messages in the same hour of the day.");
-        ImGui.TextDisabled("A join counts for the first message that player got.");
+            : $"Your best time of day shows up here once you have sent {Scoreboard.MinimumForBestHour} messages in the same hour of the day.");
+        ImGui.TextDisabled("When someone joins, the first message you sent them gets the credit.");
         var (contacted, invited, recruited, no) = history.Totals();
         ImGui.Spacing();
         ImGui.TextWrapped($"Everyone so far: {contacted} contacted. Of those, {recruited} recruited, {invited} invited but not joined yet, and {no} marked do not contact.");
@@ -421,7 +421,7 @@ public sealed class ToolsWindow : Window
 
     private void DrawShare()
     {
-        ImGui.TextWrapped("Stop two officers from messaging the same person. Copy your list, send it to another officer (on Discord, for example), and have them import it here. Do the same with theirs. It is a snapshot, so swap again now and then.");
+        ImGui.TextWrapped("This keeps two officers from messaging the same person.\n\n1. Press Copy my list.\n2. Paste it to the other officer, for example on Discord.\n3. They copy it and press Import from clipboard.\n4. Do the same with their list.\n\nLists do not update by themselves, so swap them again now and then.");
         ImGui.Spacing();
         if (ImGui.Button("Copy my list", ImGuiHelpers.ScaledVector2(160, 0)))
         {
@@ -437,16 +437,16 @@ public sealed class ToolsWindow : Window
             {
                 var added = history.Import(contacts, DateTime.UtcNow);
                 config.Save();
-                shareStatus = $"Added {added} new players. You already knew {contacts.Count - added}.";
+                shareStatus = $"Added {added} new players. {contacts.Count - added} were already on your list.";
             }
             else
             {
-                shareStatus = "The clipboard does not have a Recruiter list.";
+                shareStatus = "That did not work. Copy the whole list the other officer sent you, then try again.";
             }
         }
 
         ImGui.TextUnformatted(shareStatus);
         ImGui.Spacing();
-        ImGui.TextWrapped("The list holds player names, worlds, contact dates and who asked not to be contacted. It never holds your conversations.");
+        ImGui.TextWrapped("What is in the list: player names, worlds, when they were contacted, and who should not be contacted. Your conversations are never included.");
     }
 }

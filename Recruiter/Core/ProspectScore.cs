@@ -31,7 +31,7 @@ public static class ProspectScore
             PlayerActivity.Online => (20, "Online"),
             PlayerActivity.Busy => (10, "Online but busy"),
             PlayerActivity.Afk => (0, "AFK"),
-            _ => (0, "Not in the latest search"),
+            _ => (0, "Probably offline"),
         };
         yield return (active, 20, activity, "They are more likely to answer when they are around.");
 

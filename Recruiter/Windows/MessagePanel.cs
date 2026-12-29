@@ -179,11 +179,11 @@ public sealed class MessagePanel(
         {
             ImGui.TextUnformatted(editing switch
             {
-                SpecialScripts.Recruit => "Invite message: sent right after the Free Company invite",
-                SpecialScripts.FollowUp => "Follow-up: a nudge for someone who went quiet. Empty hides it.",
-                SpecialScripts.HowToAccept => "How to accept the invite: for anyone who asks what to do. Empty hides it.",
-                SpecialScripts.Goodbye => "Polite goodbye: for someone who is not interested. Empty hides it.",
-                _ => "Welcome message: goes to Free Company chat, where everyone can see it.",
+                SpecialScripts.Recruit => "Invite message: sent by itself right after you invite someone",
+                SpecialScripts.FollowUp => "Follow-up: for someone who has not answered for a day. Leave it empty to turn it off.",
+                SpecialScripts.HowToAccept => "How to accept the invite: for someone who cannot find it. Leave it empty to turn it off.",
+                SpecialScripts.Goodbye => "Polite goodbye: for someone who says no. Leave it empty to turn it off.",
+                _ => "Welcome message: posted in Free Company chat, where everyone can see it.",
             });
         }
 
@@ -199,7 +199,7 @@ public sealed class MessagePanel(
             }
 
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("Hold Ctrl and click to delete this message.");
+                ImGui.SetTooltip("To delete this message, hold Ctrl and click.");
         }
 
         if (focusEditor)
@@ -223,7 +223,7 @@ public sealed class MessagePanel(
         }
 
         saveNeeded |= ImGui.IsItemDeactivatedAfterEdit();
-        ImGui.TextDisabled("Saved automatically. {first} becomes their first name.");
+        ImGui.TextDisabled("Your changes are saved as you go. Write {first} where their first name should be.");
         ImGui.Separator();
         if (!close)
             return;

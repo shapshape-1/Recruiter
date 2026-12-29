@@ -204,7 +204,7 @@ public sealed unsafe class PlayerSearch
         }
 
         if (incomplete)
-            Status += " There may be more: some searches were full or cut off.";
+            Status += " There may be more people, because the game limits how many it shows. Press Refresh to look again.";
     }
 
     /// <summary>Otherwise the game's next search, such as the one for an invite, might only look in the last area.</summary>
@@ -389,9 +389,9 @@ public sealed unsafe class PlayerSearch
         var extra = found.Count - foundEverywhere;
         Status = (found.Count, rawTotal) switch
         {
-            (0, 0) when Results.Count > 0 => $"The game returned nothing, so the list of {Results.Count} players was not updated. Try again later.",
-            (0, 0) => "No players came back. Try again, or search in the game's Player Search window and they show up here.",
-            (0, _) => $"The search returned {rawTotal} players, but none are New Adventurers or Returners.",
+            (0, 0) when Results.Count > 0 => $"The game did not answer, so your list of {Results.Count} players stays as it was. Try again in a minute.",
+            (0, 0) => "Nobody was found. Try again, or press Search in the game's own Player Search window and they show up here.",
+            (0, _) => $"No new or returning players are online right now. Try again later.",
             _ when refreshing => $"Added {added} new players. {Results.Count} on your list, {found.Count} online now in {zones} zones.",
             _ => $"Found {Results.Count} new or returning players in {zones} zones.",
         };

@@ -102,7 +102,7 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
         var proxy = InfoProxySearch.Instance();
         if (proxy == null || Visible("SelectYesno") != null)
         {
-            Status = "Close any open Yes/No prompt and try again.";
+            Status = "The game is asking you a Yes/No question. Answer it first, then try again.";
             return;
         }
 
@@ -139,7 +139,7 @@ public sealed unsafe class CompanyInviter(Configuration config, ContactHistory h
                 WaitForHand(player);
             Stop(step switch
             {
-                Step.Searching => $"{player.Name} was not found in Player Search. They may be offline.",
+                Step.Searching => $"{player.Name} was not found. They may be offline. No invite was sent.",
                 Step.WaitingForMenu => $"The menu for {player.Name} did not open. No invite was sent.",
                 _ => $"The invite prompt for {player.Name} did not appear. No invite was sent.",
             });
