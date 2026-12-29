@@ -390,6 +390,7 @@ public sealed class ToolsWindow : Window
     private void DrawScoreboard()
     {
         var board = config.Scoreboard;
+        var total = board.OpeningTotal(config.Messages);
         using (var table = ImRaii.Table("scores", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInner))
         {
             if (table)
@@ -397,7 +398,7 @@ public sealed class ToolsWindow : Window
                 foreach (var header in new[] { "Intro", "Sent", "Replies", "Reply rate", "Joined", "Join rate" })
                     ImGui.TableSetupColumn(header);
                 ImGui.TableHeadersRow();
-                foreach (var (script, stats) in board.Openings(config.Messages))
+                foreach (var (script, stats) in board.Openings(config.Messages).Append(("Total", total)))
                 {
                     var rate = stats.Sent == 0 ? "-" : $"{100 * stats.Replies / stats.Sent}%";
                     var joinRate = stats.Sent == 0 ? "-" : $"{100.0 * stats.Joins / stats.Sent:0.0}%";
@@ -410,6 +411,7 @@ public sealed class ToolsWindow : Window
             }
         }
 
+        DrawForecast(total);
         ImGui.Spacing();
         ImGui.TextWrapped(board.BestHour() is { } hour
             ? $"Best hour so far: {DateTime.Today.AddHours(hour):t} to {DateTime.Today.AddHours(hour + 1):t}, with a {100 * board.RepliesByHour[hour] / board.SentByHour[hour]}% reply rate."
@@ -421,6 +423,18 @@ public sealed class ToolsWindow : Window
         ImGui.Spacing();
         ImGui.Separator();
         DrawDeepSearches();
+    }
+
+    private static void DrawForecast(ScriptStats total)
+    {
+        ImGui.Spacing();
+        ImGui.TextColored(Theme.Blue, "How many people will join?");
+        ImGui.TextWrapped(JoinForecast.Describe(total));
+        foreach (var people in new[] { 100, 400 })
+        {
+            if (JoinForecast.For(total, people) is { } guess)
+                ImGui.TextWrapped($"Message {people} more people and about {guess.Average} should join (usually {guess.Low} to {guess.High}).");
+        }
     }
 
     private void DrawDeepSearches()

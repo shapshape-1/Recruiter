@@ -495,6 +495,32 @@ public class WorkflowTests
     }
 
     [Fact]
+    public void The_total_adds_up_the_opening_messages_only()
+    {
+        board.CountSent("Message 1", 5);
+        board.CountSent("Message 2", 5);
+        board.CountSent("More Info", 5);
+        board.CountReply("Message 1", 5);
+        board.CountJoin("Message 2");
+        var total = board.OpeningTotal(DefaultScripts.Create());
+        Assert.Equal((2, 1, 1), (total.Sent, total.Replies, total.Joins));
+    }
+
+    [Fact]
+    public void The_forecast_follows_the_join_rate_and_waits_for_enough_messages()
+    {
+        var soFar = new ScriptStats { Sent = 410, Joins = 21 };
+        Assert.Equal((5, 2, 8), JoinForecast.For(soFar, 100));
+        Assert.Equal((20, 13, 28), JoinForecast.For(soFar, 400));
+        Assert.Contains("1 in every 20 people", JoinForecast.Describe(soFar));
+
+        Assert.Null(JoinForecast.For(new ScriptStats { Sent = JoinForecast.MinimumSent - 1, Joins = 5 }, 100));
+        Assert.Null(JoinForecast.For(new ScriptStats { Sent = 100 }, 100));
+        Assert.Contains("once someone joins", JoinForecast.Describe(new ScriptStats { Sent = 100 }));
+        Assert.Equal((100, 100, 100), JoinForecast.For(new ScriptStats { Sent = 60, Joins = 60 }, 100));
+    }
+
+    [Fact]
     public void Shared_lists_add_players_and_never_undo_do_not_contact()
     {
         Opened("A A");

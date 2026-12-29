@@ -52,6 +52,13 @@ public sealed class Scoreboard
     public List<(string Title, ScriptStats Stats)> Openings(IEnumerable<MessageTemplate> scripts) =>
         scripts.Where(s => s.OnlyNew).Select(s => (s.Title, Scripts.GetValueOrDefault(s.Title) ?? new ScriptStats())).ToList();
 
+    /// <summary>All the opening messages added together.</summary>
+    public ScriptStats OpeningTotal(IEnumerable<MessageTemplate> scripts)
+    {
+        var all = Openings(scripts);
+        return new ScriptStats { Sent = all.Sum(o => o.Stats.Sent), Replies = all.Sum(o => o.Stats.Replies), Joins = all.Sum(o => o.Stats.Joins) };
+    }
+
     /// <summary>The hour with the best reply rate, among hours with enough messages to mean something.</summary>
     public int? BestHour() => Enumerable.Range(0, 24)
         .Where(h => SentByHour[h] >= MinimumForBestHour)
