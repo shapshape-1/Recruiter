@@ -5,6 +5,7 @@ using Dalamud.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Client.UI.Info;
+using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using Recruiter.Core;
 using OnlineStatus = FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyCommonList.CharacterData.OnlineStatus;
@@ -28,6 +29,13 @@ public sealed unsafe class PlayerSearch
     private SearchPlan? plan;
     private bool requested;
     private bool watching;
+
+    // A name from an earlier search would hide everyone else.
+    private bool nameLeft;
+    private bool forgetting;
+
+    // Once for each search, so a box that will not empty can never hold it up.
+    private bool forgot;
     private int rawTotal;
     private uint lastCount;
     private DateTime startAt;
@@ -60,6 +68,8 @@ public sealed unsafe class PlayerSearch
 
         OpenGameWindow();
         watching = false;
+        nameLeft |= HasName();
+        forgetting = forgot = false;
 
         // Players already in the game's window stay listed unless a working search shows that they are gone.
         found.Clear();
@@ -80,6 +90,7 @@ public sealed unsafe class PlayerSearch
         if (!IsRunning)
             return;
         plan = null;
+        forgetting = false;
         Status = reason;
     }
 
@@ -116,7 +127,13 @@ public sealed unsafe class PlayerSearch
         var now = DateTime.UtcNow;
         if (!requested)
         {
-            if (now >= startAt && plan.Current is { } step)
+            if (now < startAt)
+                return;
+            if (!forgetting && ClearWindow())
+                nameLeft = true;
+            if (nameLeft && !forgot)
+                ForgetName(now);
+            else if (plan.Current is { } step)
                 Request(step, now);
             return;
         }
@@ -158,6 +175,72 @@ public sealed unsafe class PlayerSearch
 
         if (incomplete)
             Status += " There may be more: the game limits how many it returns.";
+    }
+
+    private static bool HasName()
+    {
+        var proxy = InfoProxySearch.Instance();
+        return proxy != null && proxy->NameString.Trim('\0', ' ').Length > 0;
+    }
+
+    /// <summary>Runs one search without a name and waits for it to end, so its players do not mix with the next ones.</summary>
+    private void ForgetName(DateTime now)
+    {
+        var proxy = InfoProxySearch.Instance();
+        if (proxy == null)
+        {
+            Cancel("Player Search is not available right now.");
+            return;
+        }
+
+        if (!forgetting)
+        {
+            proxy->ClearData();
+            proxy->NameString = string.Empty;
+            GameChat.Send(NameSearch.Forget);
+            forgetting = true;
+            requestedAt = lastGrowth = now;
+            lastCount = 0;
+            Status = "Clearing the name left in Player Search...";
+            return;
+        }
+
+        if (proxy->EntryCount != lastCount)
+        {
+            lastCount = proxy->EntryCount;
+            lastGrowth = now;
+        }
+
+        var done = lastCount > 0 ? now - lastGrowth >= SettleTime : now - requestedAt >= NoResultsTime;
+        if (!done && now - requestedAt < SearchTimeout)
+            return;
+        nameLeft = forgetting = false;
+        forgot = true;
+        startAt = now + PauseBetweenSearches;
+    }
+
+    /// <summary>Empties the text boxes of the game's Player Search window.</summary>
+    /// <returns>True when there was something in them.</returns>
+    private static bool ClearWindow()
+    {
+        var agent = AgentModule.Instance()->GetAgentByInternalId(AgentId.Search);
+        if (agent == null || !agent->IsAgentActive())
+            return false;
+        var window = RaptureAtkUnitManager.Instance()->GetAddonById((ushort)agent->GetAddonId());
+        if (window == null || !window->IsReady)
+            return false;
+
+        var cleared = false;
+        foreach (var node in window->UldManager.Nodes)
+        {
+            var box = node.Value == null ? null : node.Value->GetAsAtkComponentTextInput();
+            if (box == null || !box->HasEvaluatedText())
+                continue;
+            box->SetText(string.Empty);
+            cleared = true;
+        }
+
+        return cleared;
     }
 
     private void Request(SearchStep step, DateTime now)

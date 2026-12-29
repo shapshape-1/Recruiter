@@ -15,6 +15,7 @@ The GitHub repository must be public, or Dalamud cannot download from it.
 
 1. Type `/recruit`, then press **Find players**. If nothing comes back, search in the game's Player Search window and the players show up in Recruiter by themselves.
    It searches every zone. The game returns at most 200 players at a time, so on a busy world it repeats the search by level and job, which can take a few minutes.
+   A name left in the Player Search window is cleared first.
    **Refresh** searches again, updates the list and removes players who logged off. The best Fit is on top, then by name. Free trial players come after everyone who can join, and players you already contacted are at the very bottom. AFK players are yellow.
 2. Green rows have not been contacted. Red rows have, and blue rows were invited to your Free Company. Orange means a message was tried but the game did not show it going out. This updates by itself, and right-click changes it by hand.
 3. Click a column title to sort. Click a player, Shift+click for a range, or Ctrl+click to add and remove. There is no limit, but large batches make spam reports more likely.

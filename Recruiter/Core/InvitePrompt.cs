@@ -36,6 +36,9 @@ public static class InvitePrompt
 
 public static class NameSearch
 {
+    /// <summary>A search without a name. It makes the game forget the name, and the kind of name, of the last one.</summary>
+    public const string Forget = "/search JA EN FR DE";
+
     /// <summary>
     /// The /search line that finds a player. The game takes one name part, so this uses the longer, rarer one.
     /// </summary>
