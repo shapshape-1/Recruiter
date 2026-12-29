@@ -18,8 +18,8 @@ The GitHub repository must be public, or Dalamud cannot download from it.
    **Refresh** searches again, updates the list and removes players who logged off. AFK players are yellow and at the bottom.
 2. Green rows have not been contacted. Red rows have, and blue rows were invited to your Free Company. Orange means a message was tried but the game did not show it going out. This updates by itself, and right-click changes it by hand.
 3. Click a column title to sort. Click a player, Shift+click for a range, or Ctrl+click to add and remove. There is no limit, but large batches make spam reports more likely.
-4. Press a script button to send it to the selected players. **Message 1** and **Message 2** skip anyone already contacted. Messages go out one every 4 seconds.
-5. When a player says yes, select only them and press **Recruit**. It finds them in Player Search, sends the Free Company invite, then sends a message explaining how to accept. Press it again to send a new invite if theirs expired.
+4. Pick a message in the workflow bar and press **Send**. **Message 1** and **Message 2** skip anyone already contacted. Messages go out one every 4 seconds.
+5. When a player says yes, select only them, pick **Recruit** and press **Send**. It finds them in Player Search, sends the Free Company invite, then sends a message explaining how to accept. Press it again to send a new invite if theirs expired.
 
 When someone you contacted sends you a tell, they move to the top with a slow lavender glow (untick **Glow on replies** for a steady color) and with their reply showing, whatever the filters say. Any tell you send them, by button or by hand, counts as an answer. The Yes, No and Question labels are guesses from common English words. Select one player to read your conversation with them. The latest 30 tells with each contacted player are saved, on your computer only.
 
@@ -29,9 +29,11 @@ The big button at the top suggests one thing at a time: answer a reply, recruit 
 
 ### Workflow
 
-Below it, the workflow shows where the player is: **Message 1** or **Message 2**, then **More Info**, then **Recruit**. Scripts on the same step are versions of one message. They take turns, so the scoreboard can show which gets more replies, and clicking one uses it for the next message. **+ Step** adds a step. A player who says yes goes straight to **Recruit**.
+Below it, the workflow shows where the player is: **Message 1** or **Message 2**, then **More Info**, then **Recruit**. Scripts on the same step are versions of one message. They take turns, so the scoreboard can show which gets more replies, and picking one uses it for the next message. Pick any message and press **Send** to send it to the selected players. Right-click a message to edit, send, compare or delete it, and drag it to change the order. **+ Step** adds a step. Messages outside the workflow, **Follow-up** and **Welcome** are on the line below.
 
-When someone replies, the plugin reads the message and puts the best saved answer below the workflow. It allows for short forms and small typos. If you send a different answer instead, similar messages get that one next time. It compares words and does not use AI, so read it before you send it. Edit it and send it. Your edits are saved for the next person. **Next Up** then carries on with the workflow.
+After a message goes out, no step lights up until the player replies. If they say yes, **Recruit** lights up. If they want to hear more, the next step does. If they say anything else, the steps stay dark and a suggested reply opens below, to edit, send or skip.
+
+The suggestion is your best saved answer. The plugin compares words, allows for short forms and small typos, and does not use AI, so read it before you send it. If you send a different answer instead, similar messages get that one next time. Your edits are saved for the next person.
 
 ### AI replies (optional)
 
@@ -39,13 +41,11 @@ Under **AI, answers and more**, the **AI replies** tab can write an answer to ea
 
 ### Also
 
-- **Fit** scores each player from 0 to 100: no Free Company, your home world, online, new, and your language. Free trial players get 0, because they cannot join.
+- **Fit** scores each player from 0 to 100: no Free Company, your home world, online, new, and your language. Free trial players get 0, because they cannot join. Hover over the number to see why.
 - Right-click a player and choose **Do not contact**, and nothing here will message or invite them.
 - Invited players are marked as joined when the game announces it, or once you open your Free Company member list. Right-click to do it by hand.
 - **Mini window** (or `/recruit mini`) shows the reply count and the Next Up button.
 - **AI, answers and more** also lets officers swap lists of who was contacted, by copy and paste. Conversations are never included.
-
-Open **Edit scripts** to change a script, rename its button, delete it, or add as many more as you want.
 
 **Hide players already in a Free Company** and **My home world only** are switched on every time the window opens.
 

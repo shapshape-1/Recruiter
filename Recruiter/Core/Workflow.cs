@@ -16,37 +16,145 @@ public static class Workflow
     /// <summary>Nothing left to do for this player.</summary>
     public const int Finished = 0;
 
+    /// <summary>A message is out, and nothing is next until they answer it.</summary>
+    public const int AwaitingReply = -1;
+
+    /// <summary>They said something no step covers, so it needs an answer of its own.</summary>
+    public const int NeedsAnswer = -2;
+
     public static List<int> Steps(IEnumerable<MessageTemplate> scripts) =>
         scripts.Where(s => s.Step > 0).Select(s => s.Step).Distinct().Order().ToList();
 
     public static List<MessageTemplate> Versions(IEnumerable<MessageTemplate> scripts, int step) =>
         scripts.Where(s => s.Step == step).ToList();
 
-    /// <summary>The step a player is at: the first one after what they already got.</summary>
-    public static int Current(ContactRecord? record, IReadOnlyList<MessageTemplate> scripts)
+    /// <summary>
+    /// The step a player is at. After each message that is nothing until they reply, and then only a step if it
+    /// fits what they said.
+    /// </summary>
+    public static int Current(ContactRecord? record, IReadOnlyList<MessageTemplate> scripts, IEnumerable<QuickAnswer> answers)
     {
+        if (record == null)
+            return Steps(scripts.Where(s => s.Text.Length > 0)).FirstOrDefault(Recruit);
         if (record is { DoNotContact: true } or { Status: ContactStatus.Invited or ContactStatus.Joined })
             return Finished;
-
-        var steps = Steps(scripts.Where(s => s.Text.Length > 0));
-        if (record == null)
-            return steps.Count > 0 ? steps[0] : Recruit;
+        if (!record.Waiting)
+            return AwaitingReply;
 
         // Someone who said yes does not need the steps in between.
-        if (record.Waiting && record.Tone == ReplyTone.Yes)
+        if (record.Tone == ReplyTone.Yes)
             return Recruit;
 
-        // The first step says hello, which anyone who was contacted in some other way does not need either.
-        return steps.Skip(1).FirstOrDefault(s => s > record.Step, Recruit);
+        // The word lists cannot tell a general question from one about a topic, but the saved answers can.
+        var fits = record.Tone == ReplyTone.Interested && (record.Meaning != null || QuickAnswer.Match(record.LastReply, answers) == null);
+        var next = Next(record, scripts);
+
+        // Recruit needs a yes.
+        return fits && next != Recruit ? next : NeedsAnswer;
     }
+
+    /// <summary>The first step after what they already got.</summary>
+    public static int Next(ContactRecord record, IReadOnlyList<MessageTemplate> scripts)
+    {
+        // Goes by the messages they got, not by step numbers, so moving steps around never repeats one. The first
+        // step says hello, which anyone who was contacted in some other way does not need either.
+        var reached = scripts.Where(s => WasSent(record, s)).Select(s => s.Step).DefaultIfEmpty().Max();
+        return Steps(scripts.Where(s => s.Text.Length > 0)).Skip(1).FirstOrDefault(s => s > reached, Recruit);
+    }
+
+    public static bool WasSent(ContactRecord record, MessageTemplate script) =>
+        script.Id.Length > 0 && record.SentIds.Contains(script.Id);
 
     /// <summary>The version the user picked, or else the one sent least so far, so that each gets a fair test.</summary>
     public static MessageTemplate? Pick(
-        IEnumerable<MessageTemplate> scripts, int step, Scoreboard board, IReadOnlyDictionary<int, string> picked)
+        IEnumerable<MessageTemplate> scripts, int step, Scoreboard board, IReadOnlySet<string> picked)
     {
         var versions = Versions(scripts, step).Where(s => s.Text.Length > 0).ToList();
-        return versions.Find(s => picked.TryGetValue(step, out var title) && s.Title == title)
+        return versions.Find(s => picked.Contains(s.Id))
                ?? versions.MinBy(s => board.Scripts.TryGetValue(s.Title, out var stats) ? stats.Sent : 0);
+    }
+
+    /// <summary>Moves a script to a place in the workflow, along with the other versions of its message.</summary>
+    /// <param name="position">The step number to take over. Anything past the last step means the end.</param>
+    public static void Move(List<MessageTemplate> scripts, MessageTemplate script, int position)
+    {
+        var steps = Groups(scripts);
+        var moved = steps.Find(g => g.Contains(script)) ?? [script];
+        steps.Remove(moved);
+        steps.Insert(Math.Clamp(position - 1, 0, steps.Count), moved);
+        Apply(scripts, steps);
+    }
+
+    /// <summary>Makes a script another version of the message at a step.</summary>
+    public static void Join(List<MessageTemplate> scripts, MessageTemplate script, int step)
+    {
+        script.Step = step;
+        Tidy(scripts);
+    }
+
+    /// <summary>Gives one version its own step, right after the one it was in.</summary>
+    public static void Split(List<MessageTemplate> scripts, MessageTemplate script)
+    {
+        var steps = Groups(scripts);
+        var at = steps.FindIndex(g => g.Contains(script));
+        if (at < 0 || !steps[at].Remove(script))
+            return;
+        steps.Insert(at + 1, [script]);
+        Apply(scripts, steps);
+    }
+
+    /// <summary>Takes a script out of the workflow but keeps it.</summary>
+    public static void Remove(List<MessageTemplate> scripts, MessageTemplate script)
+    {
+        script.Step = 0;
+        script.OnlyNew = false;
+        Tidy(scripts);
+    }
+
+    /// <summary>
+    /// Numbers the steps 1, 2, 3 without gaps and puts the list in that order. Only the first step is for players
+    /// who were never contacted.
+    /// </summary>
+    public static void Tidy(List<MessageTemplate> scripts) => Apply(scripts, Groups(scripts));
+
+    /// <summary>A name no other script has, because the scoreboard counts by name.</summary>
+    public static string UniqueTitle(IEnumerable<MessageTemplate> scripts, string wanted, MessageTemplate? self = null)
+    {
+        var taken = scripts.Where(s => s != self).Select(s => s.Title).ToHashSet();
+        var title = wanted.Trim().Length > 0 ? wanted.Trim() : "Script";
+        var name = title;
+        for (var i = 2; taken.Contains(name); i++)
+            name = $"{title} {i}";
+        return name;
+    }
+
+    private static List<List<MessageTemplate>> Groups(List<MessageTemplate> scripts) =>
+        scripts.Where(s => s.Step > 0).GroupBy(s => s.Step).OrderBy(g => g.Key).Select(g => g.ToList()).ToList();
+
+    private static void Apply(List<MessageTemplate> scripts, List<List<MessageTemplate>> steps)
+    {
+        steps.RemoveAll(g => g.Count == 0);
+        var ordered = steps.SelectMany(g => g).ToList();
+        var others = scripts.Except(ordered).ToList();
+        for (var i = 0; i < steps.Count; i++)
+        {
+            foreach (var script in steps[i])
+            {
+                script.Step = i + 1;
+                script.OnlyNew = i == 0;
+            }
+        }
+
+        scripts.Clear();
+        scripts.AddRange(ordered);
+        scripts.AddRange(others);
+        AddIds(scripts);
+    }
+
+    public static void AddIds(IEnumerable<MessageTemplate> scripts)
+    {
+        foreach (var script in scripts.Where(s => s.Id.Length == 0))
+            script.Id = Guid.NewGuid().ToString("N");
     }
 
     /// <summary>

@@ -21,7 +21,7 @@ public sealed record NextStep(NextAction Action, Prospect Player, string Button,
 
 public sealed record NextStepOptions(
     IReadOnlyList<MessageTemplate> Scripts, IReadOnlyList<QuickAnswer> Answers, string FollowUpText, string WelcomeText, string HomeWorld,
-    Scoreboard Board, IReadOnlyDictionary<int, string> Picked);
+    Scoreboard Board, IReadOnlySet<string> Picked);
 
 public static class NextUp
 {
@@ -33,13 +33,15 @@ public static class NextUp
         IReadOnlyList<Prospect> players, ContactHistory history, NextStepOptions options, IReadOnlySet<string> skipped, DateTime utcNow) =>
         Steps(players, history, options, utcNow).FirstOrDefault(s => !skipped.Contains(s.Id));
 
+    public static string ReplyId(string key, ContactRecord record) => $"reply {key} {record.LastReplyUtc?.Ticks}";
+
     private static IEnumerable<NextStep> Steps(
         IReadOnlyList<Prospect> players, ContactHistory history, NextStepOptions options, DateTime utcNow)
     {
         foreach (var player in players.Where(p => history.IsWaiting(p.Key)).OrderBy(p => history.Find(p.Key)!.LastReplyUtc))
         {
             var record = history.Find(player.Key)!;
-            yield return Answer(player, record, options) with { Id = $"reply {player.Key} {record.LastReplyUtc?.Ticks}" };
+            yield return Answer(player, record, options) with { Id = ReplyId(player.Key, record) };
         }
 
         if (options.WelcomeText.Length > 0)
@@ -57,7 +59,7 @@ public static class NextUp
                 yield return Send(player, SpecialScripts.FollowUp, options.FollowUpText, "No reply for a day. One friendly nudge.") with { Id = $"nudge {player.Key}" };
         }
 
-        var first = Workflow.Current(null, options.Scripts);
+        var first = Workflow.Current(null, options.Scripts, options.Answers);
         if (Workflow.Pick(options.Scripts, first, options.Board, options.Picked) is { } opening)
         {
             foreach (var player in ranked.Where(p => !history.WasContacted(p.Key)))
@@ -88,11 +90,15 @@ public static class NextUp
         if (record.Status == ContactStatus.Invited && AsksAgain(record.LastReply) && CanJoin(player, options))
             return new NextStep(NextAction.Recruit, player, $"Send {player.Name} a new invite", said);
 
+        // The next step only when it fits what they said. Anything else gets an answer of its own.
+        var place = Workflow.Current(record, options.Scripts, options.Answers);
+        if (Workflow.Pick(options.Scripts, place, options.Board, options.Picked) is { } script)
+            return new NextStep(NextAction.Send, player, $"{script.Title}: {player.Name}", said, script);
+
         if (record.Draft.Trim().Length > 0)
             return Send(player, SpecialScripts.AiReply, record.Draft, said);
 
-        // A question about a known topic is answered first, and then the workflow goes on. Without text the user
-        // has to write that answer once, in the box that opens.
+        // Without text the user has to write that answer once, in the box that opens.
         if (tone != ReplyTone.Yes && QuickAnswer.Match(record.LastReply, options.Answers) is { } answer)
         {
             return answer.Text.Trim().Length > 0
@@ -100,13 +106,8 @@ public static class NextUp
                 : new NextStep(NextAction.Read, player, $"Write an answer for {player.Name}: {answer.Title}", said);
         }
 
-        // Recruit is not offered here: that needs a yes.
-        var next = Workflow.Current(record, options.Scripts);
-        if (open && Workflow.Pick(options.Scripts, next, options.Board, options.Picked) is { } script)
-            return new NextStep(NextAction.Send, player, $"{script.Title}: {player.Name}", said, script);
-
-        // Past the last step, ask once whether they want the invite.
-        if (open && options.Answers.FirstOrDefault(a => a.Fallback && a.Text.Length > 0) is { } fallback
+        // Nothing fits, so ask once what they would like.
+        if (open && tone != ReplyTone.Yes && options.Answers.FirstOrDefault(a => a.Fallback && a.Text.Length > 0) is { } fallback
             && !record.SentScripts.Contains($"Answer: {fallback.Title}"))
             return Send(player, $"Answer: {fallback.Title}", fallback.Text, said);
 

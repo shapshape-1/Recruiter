@@ -102,10 +102,13 @@ public sealed class ToolsWindow : Window
         else
         {
             ImGui.TextWrapped("The AI reads each reply and writes an answer for you to check and send. Set it up once:");
-            if (ImGui.Button("1. Open the key page"))
-                Util.OpenLink("https://platform.claude.com/settings/keys");
-            ImGui.TextWrapped("Sign up, add a little credit under Billing (leave auto-reload off, so it can never spend more), then press Create Key and copy it.");
-            if (ImGui.Button("2. Paste my key"))
+            if (ImGui.Button("1. Add credit"))
+                Util.OpenLink("https://platform.claude.com/spending/billing");
+            ImGui.TextWrapped("Make an account or sign in, then press Buy credits. A small amount lasts a long time. Leave auto-reload off, so it can never spend more than you put in.");
+            if (ImGui.Button("2. Create a key"))
+                Util.OpenLink("https://platform.claude.com/keys/api-keys");
+            ImGui.TextWrapped("Press Create key. If it asks how to connect, choose Somewhere else. Name it Recruiter, pick yourself as the linked account and one workspace as the scope, then copy the key. It is shown only once.");
+            if (ImGui.Button("3. Paste my key"))
                 ai.SetKey(ImGui.GetClipboardText());
             ImGui.TextWrapped("That's it. Never share the key with anyone: whoever has it can spend your credit.");
         }

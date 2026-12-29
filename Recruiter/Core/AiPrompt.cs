@@ -81,7 +81,8 @@ public static class AiPrompt
             Also say what their latest message means:
             - "yes": they want to join or want the invite.
             - "no": they do not want to join or want to be left alone. "Maybe later" is not a no.
-            - "question": they ask something.
+            - "next": the recruiter's prepared next message, given with the conversation, answers them well as it is. Never use this when there is none, or when they ask or say something it does not cover. Still write a reply of your own.
+            - "question": they ask something else.
             - "other": anything else.
             """);
         text.AppendLine().AppendLine("Facts about the Free Company:");
@@ -123,7 +124,7 @@ public static class AiPrompt
         return string.Join('\n', kept).Trim();
     }
 
-    public static string Conversation(string name, ContactRecord record)
+    public static string Conversation(string name, ContactRecord record, string nextMessage = "")
     {
         var text = new StringBuilder("The conversation so far:\n");
         foreach (var line in record.Chat.TakeLast(12))
@@ -134,6 +135,7 @@ public static class AiPrompt
             ContactStatus.Joined => "They already joined the FC.",
             _ => "They have not been invited yet. The recruiter sends the invite after they say yes.",
         });
+        text.AppendLine(nextMessage.Length > 0 ? $"The recruiter's prepared next message: {nextMessage}" : "There is no prepared next message.");
         return text.Append("Draft the recruiter's next message.").ToString();
     }
 

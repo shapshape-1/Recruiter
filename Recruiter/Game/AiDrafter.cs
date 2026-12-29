@@ -36,7 +36,7 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
         ["type"] = JsonSerializer.SerializeToElement("object"),
         ["properties"] = JsonSerializer.SerializeToElement(new
         {
-            meaning = new { type = "string", @enum = new[] { "yes", "no", "question", "other" } },
+            meaning = new { type = "string", @enum = new[] { "yes", "no", "next", "question", "other" } },
             reply = new { type = "string" },
         }),
         ["required"] = JsonSerializer.SerializeToElement(new[] { "meaning", "reply" }),
@@ -134,7 +134,7 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
             if (record.Draft.Length > 0 || record.DoNotContact || record.LastReplyUtc is not { } at
                 || now - at < Pause || now - at > MaxAge || !tried.Add(IdOf(key, record)))
                 continue;
-            Begin(key, at, AiPrompt.Conversation(key.Split('@')[0], record));
+            Begin(key, at, AiPrompt.Conversation(key.Split('@')[0], record, NextMessage(record)));
             return;
         }
     }
@@ -151,6 +151,10 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
         stopping.Cancel();
         stopping.Dispose();
     }
+
+    private string NextMessage(ContactRecord record) =>
+        record.Status is ContactStatus.Invited or ContactStatus.Joined ? string.Empty
+            : Workflow.Versions(config.Messages, Workflow.Next(record, config.Messages)).Find(s => s.Text.Length > 0)?.Text ?? string.Empty;
 
     private static string IdOf(string key, ContactRecord record) => $"{key} {record.LastReplyUtc?.Ticks}";
 
@@ -223,6 +227,7 @@ public sealed class AiDrafter(Configuration config, ContactHistory history) : ID
         {
             "yes" => ReplyTone.Yes,
             "no" => ReplyTone.No,
+            "next" => ReplyTone.Interested,
             "question" => ReplyTone.Question,
             _ => ReplyTone.Unclear,
         };

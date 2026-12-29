@@ -74,7 +74,10 @@ public sealed class ContactRecord
     /// <summary>Every script that was tried, confirmed or not.</summary>
     public List<string> SentScripts { get; set; } = [];
 
-    /// <summary>The furthest workflow step they got.</summary>
+    /// <summary>The saved scripts they got, by <see cref="MessageTemplate.Id"/>.</summary>
+    public List<string> SentIds { get; set; } = [];
+
+    /// <summary>The furthest workflow step they got. Only used to upgrade data from before version 5.</summary>
     public int Step { get; set; }
 
     public bool ReplyCounted { get; set; }
@@ -117,11 +120,12 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
     }
 
     /// <summary>Remembers a script before it is sent, so an unconfirmed one is not suggested again.</summary>
-    public void RecordAttempt(string key, string script, int step = 0)
+    public void RecordAttempt(string key, string script, string id = "")
     {
         if (!records.TryGetValue(key, out var record))
             return;
-        record.Step = Math.Max(record.Step, step);
+        if (id.Length > 0 && !record.SentIds.Contains(id))
+            record.SentIds.Add(id);
         if (!record.SentScripts.Contains(script))
             record.SentScripts.Add(script);
     }
@@ -180,6 +184,35 @@ public sealed class ContactHistory(Dictionary<string, ContactRecord> records, Sc
             record.ReplyCounted = record.LastReplyUtc != null;
             if (record.ReplyCounted)
                 scoreboard.CountReply(record.Script, hour);
+        }
+    }
+
+    /// <summary>Turns the step numbers of version 4 into the scripts they stood for. Steps must not have moved yet.</summary>
+    public void UpgradeSent(IReadOnlyList<MessageTemplate> scripts)
+    {
+        foreach (var record in records.Values)
+        {
+            var sent = scripts.Where(s => record.SentScripts.Contains(s.Title)).ToList();
+            if (record.Step > 0 && !sent.Exists(s => s.Step >= record.Step) && scripts.FirstOrDefault(s => s.Step == record.Step) is { } reached)
+                sent.Add(reached);
+            record.SentIds = record.SentIds.Union(sent.Select(s => s.Id)).ToList();
+            record.Step = 0;
+        }
+    }
+
+    /// <summary>Keeps the history and the scoreboard together when a script gets a new name.</summary>
+    public void RenameScript(string from, string to)
+    {
+        scoreboard.Rename(from, to);
+        foreach (var record in records.Values)
+        {
+            if (record.Script == from)
+                record.Script = to;
+            if (record.FirstScript == from)
+                record.FirstScript = to;
+            var at = record.SentScripts.IndexOf(from);
+            if (at >= 0)
+                record.SentScripts[at] = to;
         }
     }
 

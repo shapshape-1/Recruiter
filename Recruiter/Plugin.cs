@@ -69,14 +69,12 @@ public sealed class Plugin : IDalamudPlugin
         inbox.ReplyReceived += OnReply;
         joins.Joined += OnJoined;
         nextUp.ReadRequested += mainWindow.ShowPlayer;
-        workflow.AddStepRequested += mainWindow.AddStep;
         ClientState.Logout += OnLogout;
     }
 
     public void Dispose()
     {
         ClientState.Logout -= OnLogout;
-        workflow.AddStepRequested -= mainWindow.AddStep;
         nextUp.ReadRequested -= mainWindow.ShowPlayer;
         joins.Joined -= OnJoined;
         inbox.ReplyReceived -= OnReply;

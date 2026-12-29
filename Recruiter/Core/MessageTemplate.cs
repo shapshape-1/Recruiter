@@ -11,10 +11,13 @@ public sealed class MessageTemplate
     public string Title { get; set; } = string.Empty;
     public string Text { get; set; } = string.Empty;
 
+    /// <summary>Stays the same when the script is renamed or moved. Empty for messages that are not saved scripts.</summary>
+    public string Id { get; set; } = string.Empty;
+
     /// <summary>For opening messages: players who were already contacted are skipped.</summary>
     public bool OnlyNew { get; set; }
 
-    /// <summary>Place in the workflow, starting at 1. 0 keeps the script out of it.</summary>
+    /// <summary>Place in the workflow, starting at 1. Scripts with the same number are versions of one message. 0 keeps the script out of it.</summary>
     public int Step { get; set; }
 }
 

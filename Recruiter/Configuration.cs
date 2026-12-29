@@ -16,7 +16,7 @@ public sealed class AiExample
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    private const int CurrentVersion = 4;
+    private const int CurrentVersion = 5;
 
     public int Version { get; set; } = CurrentVersion;
 
@@ -61,12 +61,21 @@ public sealed class Configuration : IPluginConfiguration
     public static Configuration Load()
     {
         var config = Plugin.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
-        if (config.Version >= CurrentVersion)
-            return config;
         if (config.Version < 2)
             DefaultScripts.Upgrade(config.Messages);
-        QuickAnswer.Upgrade(config.Answers);
-        new ContactHistory(config.Contacts, config.Scoreboard).UpgradeRecords(Workflow.Upgrade(config.Messages), config.Messages);
+        if (config.Version < 3)
+            new ContactHistory(config.Contacts, config.Scoreboard).UpgradeRecords(Workflow.Upgrade(config.Messages), config.Messages);
+        if (config.Version < 4)
+            QuickAnswer.Upgrade(config.Answers);
+
+        // New installs need this too: it gives every script its ID, which must be saved to stay the same.
+        var isNew = config.Messages.Exists(m => m.Id.Length == 0);
+        Workflow.AddIds(config.Messages);
+        if (config.Version < 5)
+            new ContactHistory(config.Contacts, config.Scoreboard).UpgradeSent(config.Messages);
+        Workflow.Tidy(config.Messages);
+        if (config.Version == CurrentVersion && !isNew)
+            return config;
         config.Version = CurrentVersion;
         config.Save();
         return config;

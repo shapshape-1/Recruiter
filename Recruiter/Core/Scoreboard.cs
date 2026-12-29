@@ -38,6 +38,16 @@ public sealed class Scoreboard
 
     public void CountJoin(string script) => Get(script).Joins++;
 
+    public void Rename(string from, string to)
+    {
+        if (from == to || !Scripts.Remove(from, out var old))
+            return;
+        var stats = Get(to);
+        stats.Sent += old.Sent;
+        stats.Replies += old.Replies;
+        stats.Joins += old.Joins;
+    }
+
     /// <summary>The hour with the best reply rate, among hours with enough messages to mean something.</summary>
     public int? BestHour() => Enumerable.Range(0, 24)
         .Where(h => SentByHour[h] >= MinimumForBestHour)

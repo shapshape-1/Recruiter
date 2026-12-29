@@ -21,7 +21,7 @@ public sealed class NextUpPanel(
     private static readonly TimeSpan ClickGuard = TimeSpan.FromSeconds(0.8);
 
     private readonly HashSet<string> skipped = [];
-    private readonly Dictionary<int, string> picked = [];
+    private readonly HashSet<string> picked = [];
     private NextStep? step;
     private DateTime nextRefresh;
     private DateTime changed;
@@ -41,11 +41,14 @@ public sealed class NextUpPanel(
     public MessageTemplate? PickFor(int workflowStep) => Workflow.Pick(config.Messages, workflowStep, config.Scoreboard, picked);
 
     /// <summary>Uses one version of a message for the next send only.</summary>
-    public void PickVersion(int workflowStep, string title)
+    public void PickVersion(MessageTemplate version)
     {
-        picked[workflowStep] = title;
+        picked.ExceptWith(Workflow.Versions(config.Messages, version.Step).Select(v => v.Id));
+        picked.Add(version.Id);
         nextRefresh = DateTime.MinValue;
     }
+
+    public void ClearPicks() => picked.Clear();
 
     private static float ButtonHeight => ImGui.GetFrameHeight() * 1.5f;
 
@@ -164,6 +167,14 @@ public sealed class NextUpPanel(
                 break;
         }
 
+        nextRefresh = DateTime.MinValue;
+    }
+
+    /// <summary>Leaves a reply for later. It comes back when they write again.</summary>
+    public void SkipReply(Prospect player)
+    {
+        if (history.Find(player.Key) is { } record)
+            skipped.Add(NextUp.ReplyId(player.Key, record));
         nextRefresh = DateTime.MinValue;
     }
 

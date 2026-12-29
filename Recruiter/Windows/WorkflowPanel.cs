@@ -14,20 +14,67 @@ namespace Recruiter.Windows;
 public sealed class WorkflowPanel(
     Configuration config, ContactHistory history, NextUpPanel nextUp, MessageSender sender, CompanyInviter inviter, AiDrafter ai)
 {
+    private const string DragType = "RecruiterScript";
+
     private string answeringId = string.Empty;
     private QuickAnswer? answer;
     private QuickAnswer? suggested;
     private bool useSaved;
+
+    // The reply for which the user wants to write something else than the step that fits.
+    private string ownAnswerFor = string.Empty;
     private bool saveNeeded;
+    private string editing = string.Empty;
+    private string title = string.Empty;
+    private bool focusEditor;
+    private MessageTemplate? dragged;
 
-    /// <summary>Raised when the user wants to add a step to the workflow.</summary>
-    public event Action? AddStepRequested;
+    // The message the user picked to send, until it is sent or other players are selected.
+    private string? picked;
+    private string pickedFor = string.Empty;
+    private List<Prospect> recipients = [];
 
-    public void Draw(Prospect? player)
+    // Changes to the list of scripts wait until it has been drawn.
+    private Action? change;
+
+    /// <summary>Raised when messages to the selected players are on their way.</summary>
+    public event Action? Sent;
+
+    /// <summary>Raised when the user leaves a reply for later.</summary>
+    public event Action? Skipped;
+
+    /// <summary>Opens the editor for a script, or for one of the <see cref="SpecialScripts"/>.</summary>
+    public void Edit(string id)
     {
+        FinishTitle();
+        editing = id;
+        title = config.Messages.Find(s => s.Id == id)?.Title ?? id;
+        focusEditor = true;
+    }
+
+    /// <param name="player">The one player to show the workflow for. Null when several are selected.</param>
+    /// <param name="selected">The players selected in the list.</param>
+    public void Draw(Prospect? player, List<Prospect> selected)
+    {
+        recipients = selected.Count > 0 ? selected : player != null ? [player] : [];
+        var audience = string.Join('|', recipients.Select(p => p.Key));
+        if (audience != pickedFor)
+            picked = null;
+        pickedFor = audience;
+
+        if (!ImGui.IsMouseDown(ImGuiMouseButton.Left) && !ImGui.IsMouseReleased(ImGuiMouseButton.Left))
+            dragged = null;
         DrawTracker(player);
+        if (change != null)
+        {
+            change();
+            change = null;
+            saveNeeded = true;
+        }
+
+        DrawEditor();
         if (player != null && history.IsWaiting(player.Key))
-            DrawAnswers(player, history.Find(player.Key)!);
+            DrawReply(player, history.Find(player.Key)!);
 
         if (!saveNeeded)
             return;
@@ -38,78 +85,396 @@ public sealed class WorkflowPanel(
     private void DrawTracker(Prospect? player)
     {
         var record = player == null ? null : history.Find(player.Key);
-        var current = player == null ? Workflow.Finished : Workflow.Current(record, config.Messages);
-        ImGui.TextUnformatted(player == null ? "Workflow" : $"Workflow for {player.Name}");
+        var current = recipients.Count == 0 ? Workflow.Finished : Workflow.Current(record, config.Messages, config.Answers);
+        var choice = picked ?? current switch
+        {
+            Workflow.Recruit => SpecialScripts.Recruit,
+            Workflow.Finished or Workflow.AwaitingReply or Workflow.NeedsAnswer => string.Empty,
+            _ => nextUp.PickFor(current)?.Id ?? string.Empty,
+        };
+        ImGui.TextUnformatted(recipients.Count == 0 ? "Workflow" : $"Workflow for {Audience(recipients)}");
         if (player != null)
         {
             ImGui.SameLine();
             ImGui.TextDisabled(Describe(record));
         }
 
-        var number = 1;
-        foreach (var step in Workflow.Steps(config.Messages))
+        var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        var steps = Workflow.Steps(config.Messages);
+        foreach (var step in steps)
         {
-            if (number > 1)
-                Arrow();
             var versions = Workflow.Versions(config.Messages, step);
-            DrawStep($"{number++}.", versions, step, current, record);
+            var spacing = ImGui.GetStyle().ItemSpacing.X;
+            var width = versions.Sum(v => ImGui.CalcTextSize(Label(v)).X + spacing + (ImGui.GetFrameHeight() * 1.5f)) + (60 * ImGuiHelpers.GlobalScale);
+            if (step > 1)
+                Arrow(right, width);
+            DrawStep(versions, step, current, record, choice);
         }
 
-        if (number > 1)
-            Arrow();
+        if (steps.Count > 0)
+            Arrow(right, 170 * ImGuiHelpers.GlobalScale);
         var done = record?.Status is ContactStatus.Invited or ContactStatus.Joined;
-        ImGui.TextColored(StepColor(current == Workflow.Recruit, done), $"{number}. Recruit{(done ? " (done)" : string.Empty)}");
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(StepColor(current == Workflow.Recruit, done), $"{steps.Count + 1}.");
+        ImGui.SameLine();
+        DrawSpecial(SpecialScripts.Recruit, $"Recruit{(done ? " (done)" : string.Empty)}", choice, StepColor(current == Workflow.Recruit, done), "Always the last step. Sends the Free Company invite and this message.");
+        DropTarget(steps.Count + 1);
         ImGui.SameLine();
         if (ImGui.SmallButton("+ Step"))
-            AddStepRequested?.Invoke();
+            change = () => Add(steps.Count + 1);
+
+        // Everything outside the workflow, so that no message is edited anywhere else.
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextDisabled("Not in the workflow:");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Add a message to the workflow, before Recruit.");
+            ImGui.SetTooltip("Drag a step here to take it out of the workflow. Drag it back up to use it again.");
+        DropTarget(0);
+        ImGui.SameLine();
+        DrawSpecial(SpecialScripts.FollowUp, "Follow-up", choice, Idle, "Offered once, a day after a message nobody answered.");
+        ImGui.SameLine();
+        DrawSpecial(SpecialScripts.Welcome, "Welcome", choice, Idle, "Offered when an invited player joins.");
+        foreach (var script in config.Messages.Where(m => m.Step == 0))
+        {
+            ImGui.SameLine();
+            DrawScript(script, choice, Idle);
+        }
+
+        // Their reply needs its own answer, which has its own Send button below.
+        if (choice.Length > 0 || record?.Waiting != true)
+            DrawSendButton(choice);
+        ImGui.TextDisabled(current == Workflow.AwaitingReply && picked == null
+            ? $"Waiting for {player!.Name} to reply. The next step lights up if it fits what they say."
+            : "Pick a message and press Send. Right-click to edit it, drag to change the order.");
     }
 
-    private void DrawStep(string number, List<MessageTemplate> versions, int step, int current, ContactRecord? record)
+    private void DrawStep(List<MessageTemplate> versions, int step, int current, ContactRecord? record, string choice)
     {
         var isCurrent = step == current;
-        var isDone = record != null && step <= record.Step;
-        var color = StepColor(isCurrent, isDone);
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(color, number);
-        var pick = nextUp.PickFor(step);
+        var isDone = record != null && versions.Exists(v => Workflow.WasSent(record, v));
+        using (ImRaii.PushColor(ImGuiCol.Text, StepColor(isCurrent, isDone)))
+        using (ImRaii.PushColor(ImGuiCol.Button, Vector4.Zero))
+            ImGui.Button($"{step}.###number{step}");
+        DragSource(versions[0]);
+        DropTarget(step);
         foreach (var version in versions)
         {
             ImGui.SameLine();
-            using (ImRaii.PushColor(ImGuiCol.Text, color))
-            {
-                if (versions.Count == 1)
-                    ImGui.TextUnformatted(version.Title);
-                else if (ImGui.RadioButton($"{version.Title}###version{step}{config.Messages.IndexOf(version)}",
-                             isDone ? record!.SentScripts.Contains(version.Title) : version == pick) && !isDone)
-                    nextUp.PickVersion(step, version.Title);
-            }
-
-            if (!ImGui.IsItemHovered())
-                continue;
-            using var tooltip = ImRaii.Tooltip();
-            using var wrap = ImRaii.TextWrapPos(400 * ImGuiHelpers.GlobalScale);
-            ImGui.TextUnformatted(version.Text.Length > 0 ? version.Text : "This message is empty, so the workflow skips it.");
-            if (versions.Count > 1)
-                ImGui.TextDisabled("Versions take turns so you can compare them on the scoreboard. Click one to use it for the next message.");
+            DrawScript(version, choice, StepColor(isCurrent, record != null && Workflow.WasSent(record, version)));
         }
 
         if (!isDone)
             return;
         ImGui.SameLine();
-        ImGui.TextColored(color, "(done)");
+        ImGui.TextColored(Theme.Green, "(done)");
     }
 
-    private static void Arrow()
+    private void DrawScript(MessageTemplate script, string choice, Vector4 color)
+    {
+        using (ImRaii.PushColor(ImGuiCol.Text, color))
+        {
+            if (ImGui.RadioButton($"{Label(script)}###script{script.Id}", choice == script.Id))
+            {
+                picked = script.Id;
+                if (script.Step > 0)
+                    nextUp.PickVersion(script);
+            }
+        }
+
+        Interact(script);
+    }
+
+    private static string Label(MessageTemplate script) => script.Text.Trim().Length > 0 ? script.Title : $"{script.Title} (empty)";
+
+    private void DrawSpecial(string id, string label, string choice, Vector4 color, string hint)
+    {
+        using (ImRaii.PushColor(ImGuiCol.Text, color))
+        {
+            if (ImGui.RadioButton($"{label}###special{id}", choice == id))
+                picked = id;
+        }
+
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip($"{hint} Right-click to edit or send.");
+        using var popup = ImRaii.ContextPopupItem($"menu{id}");
+        if (!popup)
+            return;
+        if (ImGui.MenuItem("Edit"))
+            Edit(id);
+        DrawSendItem(id);
+    }
+
+    private void DrawSendItem(string id)
+    {
+        var (to, problem) = Check(id);
+        using (ImRaii.Disabled(problem.Length > 0))
+        {
+            if (ImGui.MenuItem(problem.Length > 0 ? $"Send ({problem})" : $"Send to {Audience(to)}"))
+                Send(id, to);
+        }
+    }
+
+    private void DrawSendButton(string choice)
+    {
+        var (to, problem) = Check(choice);
+        var name = config.Messages.Find(s => s.Id == choice)?.Title ?? (choice == SpecialScripts.Recruit ? "invite" : choice);
+        using (ImRaii.Disabled(problem.Length > 0))
+        using (ImRaii.PushColor(ImGuiCol.Button, (choice == SpecialScripts.Recruit ? Theme.Blue : Theme.Green) with { W = 0.45f }))
+        {
+            if (ImGui.Button($"{(problem.Length > 0 ? "Send" : $"Send {name} to {Audience(to)}")}###send", new Vector2(-1, ImGui.GetFrameHeight() * 1.4f)))
+                Send(choice, to);
+        }
+
+        if (problem.Length > 0 && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(problem);
+    }
+
+    private static string Audience(List<Prospect> players) => players.Count == 1 ? players[0].Name : $"{players.Count} players";
+
+    /// <summary>Who would get a message, and why it cannot be sent if so.</summary>
+    private (List<Prospect> To, string Problem) Check(string id)
+    {
+        if (id.Length == 0)
+            return ([], recipients.Count == 0 ? "select a player first" : "pick a message first");
+        var script = config.Messages.Find(s => s.Id == id);
+        var to = recipients.FindAll(p => !history.IsDoNotContact(p.Key) && !(script?.OnlyNew == true && history.WasContacted(p.Key)));
+        var problem = recipients.Count == 0 ? "select a player first"
+            : nextUp.IsBusy ? "wait until the current search or message is done"
+            : id == SpecialScripts.Recruit ? recipients.Count > 1 ? "invites go to one player at a time" : string.Empty
+            : TextOf(id).Trim().Length == 0 ? "this message is empty"
+            : to.Count == 0 ? "already contacted, or marked do not contact"
+            : string.Empty;
+        return (id == SpecialScripts.Recruit ? recipients : to, problem);
+    }
+
+    private void Send(string id, List<Prospect> to)
+    {
+        FinishTitle();
+        config.Save();
+        inviter.ClearStatus();
+        if (id == SpecialScripts.Recruit)
+        {
+            inviter.Start(to[0]);
+        }
+        else
+        {
+            sender.Send(to, config.Messages.Find(s => s.Id == id) ?? new MessageTemplate { Title = id, Text = TextOf(id) });
+            if (!sender.IsSending)
+                return;
+            nextUp.ClearPicks();
+            Sent?.Invoke();
+        }
+
+        picked = null;
+    }
+
+    private string TextOf(string id) => config.Messages.Find(s => s.Id == id)?.Text ?? id switch
+    {
+        SpecialScripts.Recruit => config.InviteMessage,
+        SpecialScripts.FollowUp => config.FollowUpText,
+        _ => config.WelcomeText,
+    };
+
+    /// <summary>The menu, dragging and tooltip of the script that was just drawn.</summary>
+    private void Interact(MessageTemplate script)
+    {
+        // First, because the menu draws items of its own.
+        var hovered = ImGui.IsItemHovered();
+        DragSource(script);
+        DropTarget(script.Step);
+        DrawMenu(script);
+        if (!hovered || dragged != null)
+            return;
+
+        using var tooltip = ImRaii.Tooltip();
+        using var wrap = ImRaii.TextWrapPos(400 * ImGuiHelpers.GlobalScale);
+        ImGui.TextUnformatted(script.Text.Length > 0 ? script.Text : "This message is empty, so the workflow skips it.");
+        ImGui.TextDisabled(script.Step > 0 && Workflow.Versions(config.Messages, script.Step).Count > 1
+            ? "Versions take turns so you can compare them on the scoreboard. Right-click to edit or send, drag to move."
+            : "Right-click to edit or send. Drag to move.");
+    }
+
+    private void DrawMenu(MessageTemplate script)
+    {
+        using var popup = ImRaii.ContextPopupItem($"menu{script.Id}");
+        if (!popup)
+            return;
+
+        if (ImGui.MenuItem("Edit"))
+            Edit(script.Id);
+        DrawSendItem(script.Id);
+        ImGui.Separator();
+        if (script.Step > 0)
+        {
+            if (ImGui.MenuItem("Add another version to compare"))
+                change = () => Add(script.Step);
+            if (Workflow.Versions(config.Messages, script.Step).Count > 1 && ImGui.MenuItem("Make this its own step"))
+                change = () => Workflow.Split(config.Messages, script);
+            if (ImGui.MenuItem("Take out of the workflow"))
+                change = () => Workflow.Remove(config.Messages, script);
+        }
+        else if (ImGui.MenuItem("Add to the workflow"))
+        {
+            change = () => Workflow.Move(config.Messages, script, int.MaxValue);
+        }
+
+        using (var others = ImRaii.Menu("Compare with"))
+        {
+            if (others)
+            {
+                foreach (var step in Workflow.Steps(config.Messages).Where(s => s != script.Step))
+                {
+                    var names = string.Join(", ", Workflow.Versions(config.Messages, step).Select(v => v.Title));
+                    if (ImGui.MenuItem($"{step}. {names}###join{step}"))
+                        change = () => Workflow.Join(config.Messages, script, step);
+                }
+            }
+        }
+
+        using (ImRaii.Disabled(!ImGui.GetIO().KeyCtrl))
+        {
+            if (ImGui.MenuItem("Delete (hold Ctrl)"))
+                change = () => Delete(script);
+        }
+    }
+
+    private void DragSource(MessageTemplate script)
+    {
+        using var source = ImRaii.DragDropSource();
+        if (!source)
+            return;
+        dragged = script;
+        ImGui.SetDragDropPayload(DragType, [1]);
+        var names = script.Step > 0 ? Workflow.Versions(config.Messages, script.Step).Select(v => v.Title) : [script.Title];
+        ImGui.TextUnformatted($"Move {string.Join(" / ", names)}");
+    }
+
+    /// <summary>Lets a script be dropped on the item that was just drawn, to take over its place. 0 takes it out.</summary>
+    private unsafe void DropTarget(int position)
+    {
+        using var target = ImRaii.DragDropTarget();
+        if (!target || ImGui.AcceptDragDropPayload(DragType).Handle == null || dragged is not { } script)
+            return;
+        if (position > 0)
+            change = () => Workflow.Move(config.Messages, script, position);
+        else
+            change = () => Workflow.Versions(config.Messages, script.Step).ForEach(v => Workflow.Remove(config.Messages, v));
+    }
+
+    private void Add(int step)
+    {
+        var script = new MessageTemplate { Title = Workflow.UniqueTitle(config.Messages, "New message"), Step = step };
+        config.Messages.Add(script);
+        Workflow.Tidy(config.Messages);
+        Edit(script.Id);
+    }
+
+    private void Delete(MessageTemplate script)
+    {
+        config.Messages.Remove(script);
+        Workflow.Tidy(config.Messages);
+        if (editing == script.Id)
+            editing = string.Empty;
+    }
+
+    private void DrawEditor()
+    {
+        if (editing.Length == 0)
+            return;
+
+        var script = config.Messages.Find(s => s.Id == editing);
+        if (script == null && editing is not (SpecialScripts.Recruit or SpecialScripts.FollowUp or SpecialScripts.Welcome))
+        {
+            editing = string.Empty;
+            return;
+        }
+
+        // Its own area, so typing here never mixes with the answer box below. The ID is new for each script,
+        // because a text box keeps what was typed until it is left.
+        using var id = ImRaii.PushId($"edit{editing}");
+        ImGui.Separator();
+        if (script != null)
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted("Name");
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(250 * ImGuiHelpers.GlobalScale);
+            ImGui.InputText("##title", ref title, 40);
+            if (ImGui.IsItemDeactivatedAfterEdit())
+                FinishTitle();
+            if (script.Step == 0)
+            {
+                ImGui.SameLine();
+                var onlyNew = script.OnlyNew;
+                if (ImGui.Checkbox("Skip players already contacted", ref onlyNew))
+                {
+                    script.OnlyNew = onlyNew;
+                    saveNeeded = true;
+                }
+            }
+        }
+        else
+        {
+            ImGui.TextUnformatted(editing switch
+            {
+                SpecialScripts.Recruit => "Recruit: sent right after the Free Company invite",
+                SpecialScripts.FollowUp => "Follow-up: offered once, a day after a message nobody answered. Empty turns it off.",
+                _ => "Welcome: offered when an invited player joins. Empty turns it off.",
+            });
+        }
+
+        ImGui.SameLine();
+        var close = ImGui.Button("Done");
+        if (focusEditor)
+            ImGui.SetKeyboardFocusHere();
+        focusEditor = false;
+        var text = TextOf(editing);
+        if (ImGui.InputTextMultiline("##text", ref text, TellBuilder.MaxBytes, new Vector2(-1, ImGui.GetTextLineHeight() * 4)))
+        {
+            if (script != null)
+                script.Text = text;
+            else if (editing == SpecialScripts.Recruit)
+                config.InviteMessage = text;
+            else if (editing == SpecialScripts.FollowUp)
+                config.FollowUpText = text;
+            else
+                config.WelcomeText = text;
+        }
+
+        saveNeeded |= ImGui.IsItemDeactivatedAfterEdit();
+        ImGui.TextDisabled("Saved automatically. {first} becomes their first name.");
+        ImGui.Separator();
+        if (!close)
+            return;
+        FinishTitle();
+        editing = string.Empty;
+        saveNeeded = true;
+    }
+
+    /// <summary>Applies a new name once it is complete, so half-typed ones never reach the scoreboard.</summary>
+    private void FinishTitle()
+    {
+        if (config.Messages.Find(s => s.Id == editing) is not { } script || title == script.Title)
+            return;
+        title = Workflow.UniqueTitle(config.Messages, title, script);
+        history.RenameScript(script.Title, title);
+        script.Title = title;
+        saveNeeded = true;
+    }
+
+    /// <summary>Goes on to the next step, on a new line when it does not fit.</summary>
+    private static void Arrow(float right, float nextWidth)
     {
         ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
         ImGui.TextDisabled(">");
-        ImGui.SameLine();
+        if (ImGui.GetItemRectMax().X + nextWidth < right)
+            ImGui.SameLine();
     }
 
     private static Vector4 StepColor(bool isCurrent, bool isDone) =>
-        isDone ? Theme.Green : isCurrent ? Theme.Yellow : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled];
+        isDone ? Theme.Green : isCurrent ? Theme.Yellow : Idle;
+
+    private static Vector4 Idle => ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled];
 
     private static string Describe(ContactRecord? record) => record switch
     {
@@ -120,6 +485,35 @@ public sealed class WorkflowPanel(
         { Status: ContactStatus.Invited } => "Invited, waiting for them to accept",
         _ => "Waiting for their reply",
     };
+
+    private void DrawReply(Prospect player, ContactRecord record)
+    {
+        ImGui.TextColored(Theme.Lavender, $"{player.Name} said: {record.LastReply}");
+        var id = NextUp.ReplyId(player.Key, record);
+        var place = Workflow.Current(record, config.Messages, config.Answers);
+        if (place > Workflow.Finished && ownAnswerFor != id)
+        {
+            ImGui.TextColored(Theme.Green, place == Workflow.Recruit ? "That sounds like a yes! Recruit is next." : "The next step fits what they said.");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Write something else"))
+                ownAnswerFor = id;
+            return;
+        }
+
+        if (place == Workflow.NeedsAnswer)
+            ImGui.TextColored(Theme.Yellow, "No step fits this, so here is a reply to look over. Edit it, send it or skip it.");
+        DrawAnswers(player, record);
+    }
+
+    private void DrawSkip(Prospect player)
+    {
+        ImGui.SameLine();
+        if (!ImGui.Button("Skip"))
+            return;
+        ownAnswerFor = string.Empty;
+        nextUp.SkipReply(player);
+        Skipped?.Invoke();
+    }
 
     private void DrawAnswers(Prospect player, ContactRecord record)
     {
@@ -135,9 +529,6 @@ public sealed class WorkflowPanel(
         if (answer != null && !config.Answers.Contains(answer))
             answer = null;
 
-        ImGui.TextColored(Theme.Lavender, $"{player.Name} said: {record.LastReply}");
-        if (record.Tone == ReplyTone.Yes && record.Status is not (ContactStatus.Invited or ContactStatus.Joined))
-            ImGui.TextColored(Theme.Green, "That sounds like a yes! Press Recruit, or answer them here.");
         if (ai.IsWriting(player.Key))
             ImGui.TextColored(Theme.Blue, "The AI is writing a reply...");
         else if (ai is { IsOn: true, Failed: true })
@@ -172,6 +563,7 @@ public sealed class WorkflowPanel(
         if (answer == null)
         {
             ImGui.TextDisabled("No saved answer fits. Pick one to edit and send it, or just type a tell yourself.");
+            DrawSkip(player);
             return;
         }
 
@@ -195,6 +587,7 @@ public sealed class WorkflowPanel(
             }
         }
 
+        DrawSkip(player);
         ImGui.SameLine();
         ImGui.TextDisabled("Edits are saved for next time. {first} becomes their name.");
     }
@@ -219,6 +612,7 @@ public sealed class WorkflowPanel(
             }
         }
 
+        DrawSkip(player);
         ImGui.SameLine();
         if (ImGui.Button("Write another"))
             ai.Redo(player.Key);

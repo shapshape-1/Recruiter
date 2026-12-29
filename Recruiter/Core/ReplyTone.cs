@@ -8,6 +8,9 @@ public enum ReplyTone
     Yes,
     No,
     Question,
+
+    /// <summary>They want to hear more, which is what the next workflow message is for.</summary>
+    Interested,
 }
 
 /// <summary>
@@ -27,6 +30,15 @@ public static class ReplyToneGuess
         "sounds good", "sounds great", "sounds fun", "invite me", "count me in", "im in", "why not", "down",
     ];
 
+    private static readonly string[] WantsMore =
+    [
+        "tell me more", "tell me about it", "tell me about fc", "tell me about your fc", "hear more", "know more", "learn more", "more info", "more information", "more details",
+        "info please", "go on", "im listening", "im curious",
+    ];
+
+    // Only when the whole message is one of these: a hello back is an invitation to go on.
+    private static readonly string[] Greetings = [" hi ", " hello ", " hey ", " heya ", " hiya ", " yo ", " hi there ", " hello there ", " hey there ", " thanks ", " thank you ", " ty ", " thx "];
+
     // Not a yes, but no reason to give up on them either.
     private static readonly string[] Later = ["maybe", "later", "not right now", "not now", "not yet", "not sure", "busy", "no rush"];
 
@@ -42,6 +54,8 @@ public static class ReplyToneGuess
         var withoutFalseNo = NotNo.Aggregate(words, (text, phrase) => text.Replace($" {phrase} ", " "));
         if (Words.HasAny(withoutFalseNo, No))
             return ReplyTone.No;
+        if (Words.HasAny(words, WantsMore) || Greetings.Contains(words))
+            return ReplyTone.Interested;
         if (reply.Contains('?') || (QuestionStarts.Any(q => words.StartsWith($" {q} ")) && !words.StartsWith(" why not ")))
             return ReplyTone.Question;
         if (Words.HasAny(words, Later))

@@ -41,7 +41,7 @@ public sealed record Prospect(
     public string KindText => Kind switch
     {
         ProspectKind.None => string.Empty,
-        ProspectKind.Returner => "Returner",
+        ProspectKind.Returner => IsTrial ? "Returner (free trial)" : "Returner",
         _ => IsTrial ? "New (free trial)" : "New",
     };
 
