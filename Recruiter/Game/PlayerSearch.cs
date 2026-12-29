@@ -38,6 +38,7 @@ public sealed unsafe class PlayerSearch
     private static readonly TimeSpan NoResultsTime = SearchPace.Longest;
     private static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PauseBetweenSearches = TimeSpan.FromSeconds(1.5);
+    private static readonly TimeSpan PauseBetweenAreas = TimeSpan.FromSeconds(1);
 
     // After a search that was cut short, players not found again still count as online for this long.
     private static readonly TimeSpan StaleTime = TimeSpan.FromHours(1);
@@ -68,6 +69,7 @@ public sealed unsafe class PlayerSearch
 
     // How many the searches of everywhere at once found, to tell how many of them the areas added.
     private int foundEverywhere;
+    private ProspectKind kindsEverywhere;
     private uint lastCount;
     private DateTime startAt;
     private DateTime requestedAt;
@@ -140,6 +142,7 @@ public sealed unsafe class PlayerSearch
         found.Clear();
         ShowResults(DateTime.MinValue);
         rawTotal = foundEverywhere = 0;
+        kindsEverywhere = ProspectKind.None;
         plan = new SearchPlan(mode == SearchMode.Deep ? Areas() : null);
         pace = new SearchPace();
         requested = false;
@@ -228,12 +231,23 @@ public sealed unsafe class PlayerSearch
         if (!done && now - requestedAt < SearchTimeout)
             return;
 
-        Collect();
-        if (plan.Current?.Area == null)
+        var kinds = Collect();
+        var allKinds = true;
+        if (plan.Current is { IsTrial: true })
+        {
+            // A full answer may hold only one kind, just because there was no room for the other.
+            allKinds = count >= SearchPlan.GameLimit || (kinds & kindsEverywhere) == kindsEverywhere;
+            Plugin.Log.Information("Player search for both kinds at once: {Count} returned, {Result}", count, count > 0 && allKinds ? "works" : "searching them one by one");
+        }
+        else if (plan.Current?.Area == null)
+        {
             foundEverywhere = found.Count;
-        plan.Complete((int)count, !done);
+            kindsEverywhere |= kinds;
+        }
+
+        plan.Complete((int)count, !done, allKinds);
         requested = false;
-        startAt = now + PauseBetweenSearches;
+        startAt = now + (plan.Current?.Area == null ? PauseBetweenSearches : PauseBetweenAreas);
         ShowResults(DateTime.MinValue);
         if (plan.Current != null)
             return;
@@ -364,7 +378,8 @@ public sealed unsafe class PlayerSearch
             proxy->LocationCount = 1;
         }
 
-        proxy->OnlineStatusMask = (ulong)(step.Kind == ProspectKind.NewAdventurer ? OnlineStatus.NewAdventurer : OnlineStatus.Returner);
+        proxy->OnlineStatusMask = (step.Kind.HasFlag(ProspectKind.NewAdventurer) ? (ulong)OnlineStatus.NewAdventurer : 0)
+            | (step.Kind.HasFlag(ProspectKind.Returner) ? (ulong)OnlineStatus.Returner : 0);
 
         // The return value is only logged: whether players arrive is what decides the outcome.
         var accepted = proxy->RequestData();
@@ -373,7 +388,12 @@ public sealed unsafe class PlayerSearch
         requested = true;
         requestedAt = lastGrowth = now;
         lastCount = 0;
-        var who = step.Kind == ProspectKind.NewAdventurer ? "New Adventurers" : "Returners";
+        var who = step.Kind switch
+        {
+            ProspectKind.NewAdventurer => "New Adventurers",
+            ProspectKind.Returner => "Returners",
+            _ => "New Adventurers and Returners",
+        };
         Status = $"Searching {step.Area?.Name ?? "every zone"} for {who}, level {step.MinLevel}-{step.MaxLevel}... {found.Count} found so far.";
     }
 
@@ -384,11 +404,13 @@ public sealed unsafe class PlayerSearch
             .Select(row => new SearchArea(row.PlaceName.ValueNullable?.Name.ExtractText() ?? string.Empty, (ushort)row.PlaceName.RowId))
             .ToList();
 
-    private void Collect()
+    /// <returns>The kinds of players that were in the results.</returns>
+    private ProspectKind Collect()
     {
+        var kinds = ProspectKind.None;
         var proxy = InfoProxySearch.Instance();
         if (proxy == null || proxy->CharData == null)
-            return;
+            return kinds;
 
         var worlds = Plugin.Data.GetExcelSheet<World>();
         var jobs = Plugin.Data.GetExcelSheet<ClassJob>();
@@ -411,6 +433,7 @@ public sealed unsafe class PlayerSearch
                 kind |= ProspectKind.Returner;
             if (kind == ProspectKind.None)
                 continue;
+            kinds |= kind;
 
             var prospect = new Prospect(
                 name,
@@ -429,6 +452,8 @@ public sealed unsafe class PlayerSearch
             };
             found[prospect.Key] = prospect;
         }
+
+        return kinds;
     }
 
     private void ShowResults(DateTime offlineBefore) => Results = ProspectList.Merge(previous, found, offlineBefore);

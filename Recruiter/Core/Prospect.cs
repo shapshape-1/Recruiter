@@ -9,6 +9,7 @@ public enum ProspectKind
     None = 0,
     NewAdventurer = 1,
     Returner = 2,
+    Both = NewAdventurer | Returner,
 }
 
 public enum PlayerActivity

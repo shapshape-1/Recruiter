@@ -450,17 +450,39 @@ public class SearchPlanTests
         while (plan.Current is { } step)
         {
             steps.Add($"{step.Area?.Name} {step.Kind} {step.MinLevel}-{step.MaxLevel}");
-            plan.Complete(steps.Count == 3 ? SearchPlan.GameLimit : 5);
+            plan.Complete(steps.Count is 3 or 4 ? SearchPlan.GameLimit : 5);
         }
 
         Assert.Equal(
         [
-            " NewAdventurer 1-100", " Returner 1-100",
-            "La Noscea NewAdventurer 1-100", "La Noscea NewAdventurer 1-50", "La Noscea NewAdventurer 51-100", "La Noscea Returner 1-100",
-            "Thanalan NewAdventurer 1-100", "Thanalan Returner 1-100",
+            " NewAdventurer 1-100", " Returner 1-100", " Both 1-100",
+            "La Noscea Both 1-100", "La Noscea Both 1-50", "La Noscea Both 51-100", "Thanalan Both 1-100",
         ], steps);
         Assert.Equal(1, plan.Progress, 5);
         Assert.False(plan.Incomplete);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(5, false)]
+    public void Searches_each_kind_alone_when_the_game_cannot_do_both(int returned, bool allKinds)
+    {
+        var plan = new SearchPlan([new("La Noscea", 502), new("Thanalan", 505)]);
+        var steps = new System.Collections.Generic.List<string>();
+        while (plan.Current is { } step)
+        {
+            steps.Add($"{step.Area?.Name} {step.Kind}");
+            if (step.IsTrial)
+                plan.Complete(returned, false, allKinds);
+            else
+                plan.Complete(5);
+        }
+
+        Assert.Equal(
+        [
+            " NewAdventurer", " Returner", " Both", "La Noscea NewAdventurer", "La Noscea Returner", "Thanalan NewAdventurer", "Thanalan Returner",
+        ], steps);
+        Assert.Equal(1, plan.Progress, 5);
     }
 
     [Fact]
