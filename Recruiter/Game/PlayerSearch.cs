@@ -27,6 +27,7 @@ public sealed unsafe class PlayerSearch
     private List<Prospect> previous = [];
     private SearchPlan? plan;
     private bool requested;
+    private bool watching;
     private int rawTotal;
     private uint lastCount;
     private DateTime startAt;
@@ -44,8 +45,13 @@ public sealed unsafe class PlayerSearch
             return;
 
         OpenGameWindow();
+        watching = false;
+
+        // Players already in the game's window stay listed unless a working search shows that they are gone.
         found.Clear();
-        previous = refresh ? Results : [];
+        Collect();
+        previous = ProspectList.Merge(refresh ? Results : [], found, true);
+        found.Clear();
         ShowResults(true);
         rawTotal = 0;
         plan = new SearchPlan();
@@ -63,22 +69,35 @@ public sealed unsafe class PlayerSearch
         Status = reason;
     }
 
-    /// <summary>Copies whatever the game's Player Search window currently holds.</summary>
-    public void ImportCurrent()
+    /// <summary>After an empty search, takes over whatever the user finds in the game's own window.</summary>
+    private void WatchGameWindow()
     {
-        if (IsRunning)
+        var proxy = InfoProxySearch.Instance();
+        if (proxy == null)
             return;
-        found.Clear();
-        previous = [];
-        rawTotal = 0;
+
+        var now = DateTime.UtcNow;
+        if (proxy->EntryCount != lastCount)
+        {
+            lastCount = proxy->EntryCount;
+            lastGrowth = now;
+        }
+
+        if (lastCount == 0 || now - lastGrowth < SettleTime)
+            return;
+        watching = false;
         Collect();
-        Finish(false);
+        Finish(true);
     }
 
     public void Update()
     {
         if (plan == null)
+        {
+            if (watching)
+                WatchGameWindow();
             return;
+        }
 
         var now = DateTime.UtcNow;
         if (!requested)
@@ -117,6 +136,12 @@ public sealed unsafe class PlayerSearch
         var incomplete = plan.Incomplete;
         plan = null;
         Finish(incomplete);
+        if (rawTotal == 0)
+        {
+            watching = true;
+            lastCount = 0;
+        }
+
         if (incomplete)
             Status += " There may be more: the game limits how many it returns.";
     }
@@ -206,7 +231,8 @@ public sealed unsafe class PlayerSearch
         var zones = Results.Select(p => p.Location).Where(l => l.Length > 0).Distinct().Count();
         Status = (found.Count, rawTotal) switch
         {
-            (0, 0) => "No players came back. Search in the game's Player Search window, then press Import.",
+            (0, 0) when Results.Count > 0 => $"The game returned nothing, so the list of {Results.Count} players was not updated. Try Refresh again.",
+            (0, 0) => "No players came back. Try again, or search in the game's Player Search window and they show up here.",
             (0, _) => $"The search returned {rawTotal} players, but none are New Adventurers or Returners.",
             _ => $"Found {Results.Count} new or returning players in {zones} zones.",
         };

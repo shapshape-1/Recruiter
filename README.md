@@ -13,7 +13,7 @@ The GitHub repository must be public, or Dalamud cannot download from it.
 
 ## Use
 
-1. Type `/recruit`, then press **Find players**. If nothing comes back, search in the game's Player Search window and press **Import**.
+1. Type `/recruit`, then press **Find players**. If nothing comes back, search in the game's Player Search window and the players show up in Recruiter by themselves.
    It searches every zone. The game returns at most 200 players at a time, so on a busy world it repeats the search by level and job, which can take a few minutes.
    **Refresh** searches again, updates the list and removes players who logged off. AFK players are yellow and at the bottom.
 2. Green rows have not been contacted. Red rows have, and blue rows were invited to your Free Company. Orange means a message was tried but the game did not show it going out. This updates by itself, and right-click changes it by hand.

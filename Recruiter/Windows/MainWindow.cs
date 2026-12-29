@@ -170,17 +170,7 @@ public sealed class MainWindow : Window
 
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 ImGui.SetTooltip("Search again, update who is online or AFK, and remove players who logged off.\nYour selection stays.");
-
-            ImGui.SameLine();
-            if (ImGui.Button("Import"))
-            {
-                selection.Clear();
-                search.ImportCurrent();
-            }
         }
-
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Copy the results already showing in the game's Player Search window.");
 
         ImGui.SameLine();
         if (search.IsRunning)
